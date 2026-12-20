@@ -157,9 +157,13 @@ class OkfLintTest(CorpusTestCase):
         result = self.cli('okf-lint', '--json')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(json.loads(result.stdout)['findings'], [])
+        research = next(block for block in blocks if 'type: Research' in block)
+        research = research.replace('YYYY-MM-DD-slug', '2026-11-11-article')
+        self.write('raw/research/2026-11-12-question/README.md', research)
         raw = self.cli('raw-lint', '--json')
         self.assertEqual(raw.returncode, 0, raw.stdout + raw.stderr)
         self.assertEqual(json.loads(raw.stdout)['findings'], [])
+        self.assertEqual(json.loads(self.cli('okf-lint', '--json').stdout)['findings'], [])
 
     def test_symlinked_page_outside_corpus_is_skipped(self):
         okf_corpus(self.root)

@@ -20,7 +20,7 @@ class SkillRulesTest(unittest.TestCase):
 
     def test_contract_defines_okf_mode_and_profile(self):
         for text in ('## Режим OKF', 'okf_version', '`type`', '`description`', '`sources`',
-                     '`status: deprecated`', '`superseded_by`', '[^id]', '/raw/YYYY-MM-DD-slug/README.md'):
+                     '`status: deprecated`', '`superseded_by`', '[^id]', '/raw/sources/YYYY-MM-DD-slug/README.md'):
             self.assertIn(text, self.contract)
 
     def test_contract_forbids_inventing_trust_fields(self):
@@ -76,7 +76,7 @@ class SkillRulesTest(unittest.TestCase):
 
     def test_contract_shows_source_id_for_footnotes(self):
         self.assertIn('  - id: ', self.contract)
-        self.assertIn('    resource: /raw/YYYY-MM-DD-slug/README.md', self.contract)
+        self.assertIn('    resource: /raw/sources/YYYY-MM-DD-slug/README.md', self.contract)
 
     def test_stale_after_of_replaced_claim(self):
         self.assertIn('новый срок не придумывай', self.contract)
@@ -91,6 +91,18 @@ class SkillRulesTest(unittest.TestCase):
         raw = read(REFS / 'raw.md')
         for text in ('type: Source', 'sources:', '- resource:', 'x-llmwiki-retrieved:', 'W_RAW_TYPE', 'W_RAW_X_PREFIX', 'x-llmwiki-<имя>'):
             self.assertIn(text, raw)
+
+    def test_raw_layout_rules(self):
+        raw = read(REFS / 'raw.md')
+        for text in ('raw/sources/YYYY-MM-DD-slug/README.md', 'raw/research/YYYY-MM-DD-slug/README.md',
+                     'type: Research', 'E_RAW_LAYOUT', 'E_RAW_STRAY', 'W_RAW_LEGACY',
+                     '## Переход на раскладку sources/research', 'продолжай прежнюю раскладку',
+                     'Перед коммитом изменений wiki выполни `bin/wiki/raw-lint`'):
+            self.assertIn(text, raw)
+        self.assertIn('Перед коммитом изменений wiki выполни `bin/wiki/raw-lint`', self.contract)
+        self.assertIn('raw/sources/YYYY-MM-DD-slug/', self.skills['wiki-ingest'])
+        for text in ('raw/sources/YYYY-MM-DD-slug/', 'raw/research/YYYY-MM-DD-slug/', 'путь исследования'):
+            self.assertIn(text, self.skills['wiki-research'])
 
     def test_log_example_lives_in_rules(self):
         glossary = read(REFS / 'glossary.md')
