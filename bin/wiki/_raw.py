@@ -5,11 +5,41 @@ import re
 from datetime import date
 from pathlib import Path
 
-from _core import WikiError, discover_repository, relative_path
+from urllib.parse import unquote
+
+from _core import (RAW_KINDS, RAW_SERVICE_FILES, WikiError, discover_repository, raw_new_layout,
+                   raw_unit_name, raw_unit_prefix, relative_path)
 from _frontmatter import scan_okf_version, yaml_loader
 
 RETRIEVED, LEGACY_RETRIEVED = 'x-llmwiki-retrieved', 'retrieved'
-UNIT = re.compile(r'(\d{4}-\d{2}-\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*')
+SCHEME = re.compile(r'^[a-zA-Z][a-zA-Z0-9+.-]*:')
+NEW_UNIT = 'raw/sources/YYYY-MM-DD-slug/ или raw/research/YYYY-MM-DD-slug/'
+MOVE_HINT = 'перенос описан в references/raw.md навыка wiki-query'
+
+
+def visible(directory: Path) -> list[Path]:
+    """Содержимое каталога без скрытых имён (.gitkeep, .DS_Store): они не часть раскладки."""
+    return sorted(entry for entry in directory.iterdir() if not entry.name.startswith('.'))
+
+
+def research_source(root: Path, unit: Path, resource) -> str | None:
+    """Почему запись sources исследования не ведёт на единицу raw; None, если ведёт."""
+    if not isinstance(resource, str) or not resource.strip():
+        return 'error:нужен непустой resource'
+    if SCHEME.match(resource) or resource.startswith('//'):
+        return 'warning:внешний адрес; сохраните источник единицей raw/sources/ и сошлитесь на неё'
+    clean = unquote(resource.split('#', 1)[0])
+    target = (root / clean.lstrip('/')) if clean.startswith('/') else (unit / clean)
+    if not target.exists():
+        return f'error:нет файла {resource}'
+    try:
+        parts = target.resolve().relative_to(root.resolve()).parts
+    except ValueError:
+        return f'error:{resource} вне корпуса'
+    prefix = raw_unit_prefix(parts)
+    if prefix is None or (len(prefix) == 3 and prefix[1] != 'sources'):
+        return f'warning:{resource} — не единица raw/sources/'
+    return None
 
 
 def main():
@@ -23,17 +53,62 @@ def main():
     def finding(code, path, message, severity='error'):
         findings.append(dict(code=code, path=relative_path(path, root), message=message, severity=severity))
 
+    def check_research(path, metadata):
+        if okf and (not isinstance(metadata.get('type'), str) or not metadata['type'].strip()):
+            finding('W_RAW_TYPE', path, 'Нет type; для исследования в режиме OKF — type: Research', 'warning')
+        sources = metadata.get('sources')
+        if sources is None:
+            return
+        for index, entry in enumerate(sources if isinstance(sources, list) else [sources]):
+            problem = research_source(root, path.parent, entry.get('resource') if isinstance(entry, dict) else None)
+            if problem:
+                severity, message = problem.split(':', 1)
+                finding('E_RAW_RESEARCH_SOURCE' if severity == 'error' else 'W_RAW_RESEARCH_SOURCE', path,
+                        f'sources[{index}]: {message}', severity)
+
     try:
         root = discover_repository(args.project)
         raw = root / 'raw'
         okf = scan_okf_version(root) is not None
         if not raw.is_dir():
             raise WikiError('Нет каталога raw/')
-        units = []
+        new_layout = raw_new_layout(root)
+        units, nonconforming, legacy_units = [], [], []
+
+        def outside(path, folder):
+            nonconforming.append(relative_path(path, root))
+            if folder:
+                finding('E_RAW_LAYOUT', path, f'Папка вне конвенции; ожидается {NEW_UNIT}')
+            else:
+                finding('E_RAW_STRAY', path, f'Файл вне единицы; положите его в папку {NEW_UNIT}')
+
         if args.paths:
             for path in args.paths:
                 path = path.absolute()
                 units.append(path if path.name == 'README.md' else path / 'README.md')
+        elif new_layout:
+            for kind in RAW_KINDS:
+                if not (raw / kind).is_dir():
+                    finding('E_RAW_LAYOUT', raw / kind, f'Нет каталога raw/{kind}/')
+            for entry in visible(raw):
+                if entry.name in RAW_SERVICE_FILES and not entry.is_dir() and not entry.is_symlink():
+                    continue
+                if entry.is_symlink():
+                    finding('E_RAW_PATH', entry, 'Symlink не проверяется')
+                elif entry.is_dir() and entry.name in RAW_KINDS:
+                    for item in visible(entry):
+                        if item.name in RAW_SERVICE_FILES and not item.is_dir() and not item.is_symlink():
+                            continue
+                        if item.is_symlink():
+                            finding('E_RAW_PATH', item, 'Symlink не проверяется')
+                        elif item.is_dir() and raw_unit_name(item.name):
+                            units.append(item / 'README.md')
+                        else:
+                            outside(item, item.is_dir())
+                elif entry.is_dir() and raw_unit_name(entry.name):
+                    units.append(entry / 'README.md')  # Прежняя раскладка: предупреждение ниже.
+                else:
+                    outside(entry, entry.is_dir())
         else:
             for entry in sorted(raw.iterdir()):
                 if entry.name in {'README.md', 'index.md'}:
@@ -44,6 +119,11 @@ def main():
                     units.append(entry / 'README.md')
                 else:
                     finding('W_RAW_UNSCANNED', entry, 'Файл вне единицы источника; не проверен', 'warning')
+            legacy_units = [relative_path(path.parent, root) for path in units
+                            if raw_unit_name(path.parent.name)]
+            finding('W_RAW_LEGACY', raw,
+                    f'Прежняя раскладка raw/: нет raw/sources/ и raw/research/ (единиц: {len(legacy_units)}); '
+                    f'новые единицы — {NEW_UNIT}; {MOVE_HINT}', 'warning')
         if units:
             try:
                 import yaml
@@ -57,18 +137,21 @@ def main():
             if any(p.is_symlink() for p in (path, *path.parents) if p.is_relative_to(raw)):
                 finding('E_RAW_PATH', path, 'Symlink не проверяется')
                 continue
-            match = UNIT.fullmatch(path.parent.name)
-            valid = path.parent.parent == raw and bool(match)
-            if match:
-                try:
-                    date.fromisoformat(match[1])
-                except ValueError:
-                    valid = False
-            if not valid:
-                finding('E_RAW_TREE', path, 'Ожидается raw/YYYY-MM-DD-slug/README.md; существующий корпус не мигрируется')
+            folder = path.parent.relative_to(root).parts
+            prefix = raw_unit_prefix(folder)
+            if prefix != folder:
+                if new_layout:
+                    finding('E_RAW_LAYOUT', path, f'Ожидается README.md в {NEW_UNIT}')
+                else:
+                    finding('E_RAW_TREE', path, 'Ожидается raw/YYYY-MM-DD-slug/README.md; существующий корпус не мигрируется')
                 continue
+            research = len(prefix) == 3 and prefix[1] == 'research'
+            if len(prefix) == 2 and new_layout:
+                legacy_units.append(relative_path(path.parent, root))
+                finding('W_RAW_LEGACY', path.parent,
+                        f'Единица в прежней раскладке; перенесите её в raw/sources/; {MOVE_HINT}', 'warning')
             if not path.is_file():
-                finding('E_RAW_ROOT', path, 'Нет README.md источника')
+                finding('E_RAW_ROOT', path, 'Нет README.md исследования' if research else 'Нет README.md источника')
                 continue
             checked.append(relative_path(path, root))
             lines = path.read_text(encoding='utf-8').splitlines()
@@ -81,6 +164,9 @@ def main():
                     raise ValueError('Метаданные должны быть объектом')
             except (ValueError, yaml.YAMLError) as error:
                 finding('E_RAW_YAML', path, str(error))
+                continue
+            if research:
+                check_research(path, metadata)
                 continue
             if okf and 'sources' in metadata and 'source' not in metadata:
                 sources = metadata['sources']
@@ -111,7 +197,9 @@ def main():
                                             'реальная дата YYYY-MM-DD')
         errors = sum(f['severity'] == 'error' for f in findings)
         report = {'checked': checked, 'findings': findings,
-                  'summary': {'checked': len(checked), 'errors': errors, 'warnings': len(findings) - errors}}
+                  'summary': {'checked': len(checked), 'errors': errors, 'warnings': len(findings) - errors},
+                  'layout': {'scheme': 'sources-research' if new_layout else 'legacy',
+                             'nonconforming': nonconforming, 'legacy_units': sorted(set(legacy_units))}}
         code = 1 if errors else 0
     except (OSError, UnicodeError, ValueError, RuntimeError) as error:
         report = {'error': str(error), 'checked': checked, 'findings': findings}

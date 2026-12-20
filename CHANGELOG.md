@@ -3,7 +3,34 @@
 ## Unreleased
 
 Несовместимых изменений нет. Новый файл навыка `wiki-query` доставляет
-`bin/wiki/update`, других действий не нужно.
+`bin/wiki/update`, других действий не нужно. Wiki с прежней раскладкой `raw/`
+работает как раньше; `raw-lint` выдаёт для неё одно предупреждение
+`W_RAW_LEGACY` и тот же код выхода.
+
+### Крупные изменения
+
+- Раскладка `raw/`: материалы лежат в `raw/sources/YYYY-MM-DD-slug/`,
+  исследования — в `raw/research/YYYY-MM-DD-slug/`
+  ([issue #60](https://github.com/mesilov/llm-wiki-skill/issues/60)).
+  `scripts/install.py --init-wiki` создаёт обе папки с README.
+  - `bin/wiki/raw-lint` в wiki с `raw/sources/` или `raw/research/`
+    останавливается с кодом 1 на нарушениях раскладки: нет второй папки,
+    папка вне конвенции (`E_RAW_LAYOUT`), файл вне единицы (`E_RAW_STRAY`).
+    Вне единиц разрешены `README.md` и `index.md` в `raw/`, `raw/sources/`
+    и `raw/research/`; скрытые файлы вроде `.gitkeep` не проверяются.
+    `--json` добавляет поле `layout` со списками папок вне конвенции и
+    единиц прежней раскладки.
+  - Единица прежней раскладки `raw/YYYY-MM-DD-slug/` по-прежнему проверяется
+    и даёт предупреждение `W_RAW_LEGACY`. Если новых папок в wiki нет,
+    предупреждение одно на всю `raw/`.
+  - У исследования проверяется `README.md` с frontmatter: в режиме OKF
+    нужен `type` (`type: Research`), а записи `sources` должны вести на
+    единицы `raw/sources/`. Внешний адрес или страница вместо единицы дают
+    `W_RAW_RESEARCH_SOURCE`, отсутствующий файл — `E_RAW_RESEARCH_SOURCE`.
+    Поля `source` и `x-llmwiki-retrieved` исследованию не нужны.
+  - `meta-lint`, `okf-lint`, `okf-scan` и `migrate --raw` распознают единицы
+    в новых папках. `migrate --raw` приводит к форме OKF только источники,
+    исследования не трогает.
 
 ### Минорные изменения и фиксы
 

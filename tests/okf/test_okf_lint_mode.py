@@ -248,6 +248,14 @@ class ModeOffTest(CorpusTestCase):
                         # Сигналы размера (issue #17) добавлены после 0.2.0 и от режима не зависят.
                         self.assertIsInstance(new_data.pop('knowledge_words'), int)
                         self.assertIsInstance(new_data.pop('longest_pages'), list)
+                    if command[0] == 'raw-lint':
+                        # Раскладка raw/sources/ и raw/research/ (issue #60) добавлена после 0.2.0:
+                        # прежняя раскладка даёт одно предупреждение, код выхода прежний.
+                        self.assertEqual(new_data.pop('layout')['scheme'], 'legacy')
+                        legacy = [f for f in new_data['findings'] if f['code'] == 'W_RAW_LEGACY']
+                        self.assertEqual([f['path'] for f in legacy], ['raw'])
+                        new_data['findings'] = [f for f in new_data['findings'] if f not in legacy]
+                        new_data['summary']['warnings'] -= len(legacy)
                     if command[0] == 'lint':
                         # Проверка журнала (issue #41) добавлена после 0.2.0: предупреждения в обоих режимах.
                         log = [f for f in new_data['findings'] if f['code'].startswith('W_LOG_')]
@@ -268,6 +276,8 @@ class RawLintOkfTest(CorpusTestCase):
     def setUp(self):
         super().setUp()
         self.write('knowledge/index.md', '# Wiki\n')
+        (self.root / 'raw/sources').mkdir(parents=True)
+        (self.root / 'raw/research').mkdir()
 
     def raw(self):
         result = self.cli('raw-lint', '--json')
@@ -275,7 +285,7 @@ class RawLintOkfTest(CorpusTestCase):
 
     def test_raw_lint_sources_form_and_type_warning(self):
         self.write('index.md', OKF_INDEX)
-        unit = 'raw/2026-11-01-a/README.md'
+        unit = 'raw/sources/2026-11-01-a/README.md'
         self.write(unit, '---\nsources:\n  - resource: "https://example.org"\nx-llmwiki-retrieved: "2026-11-01"\n---\n')
         code, data = self.raw()
         self.assertEqual(code, 0, data)
@@ -294,7 +304,7 @@ class RawLintOkfTest(CorpusTestCase):
 
     def test_retrieved_key_in_okf_mode(self):
         self.write('index.md', OKF_INDEX)
-        unit = 'raw/2026-11-01-a/README.md'
+        unit = 'raw/sources/2026-11-01-a/README.md'
         head = '---\ntype: Source\nsources:\n  - resource: "https://example.org"\n'
         self.write(unit, head + 'x-llmwiki-retrieved: "2026-11-01"\n---\n')
         self.assertEqual(self.raw(), (0, self.raw()[1]))
@@ -320,7 +330,7 @@ class RawLintOkfTest(CorpusTestCase):
                 self.assertIn('x-llmwiki-retrieved', date['message'])
 
     def test_sources_form_rejected_without_mode(self):
-        self.write('raw/2026-11-01-a/README.md',
+        self.write('raw/sources/2026-11-01-a/README.md',
                    '---\nsources:\n  - resource: "https://example.org"\nretrieved: "2026-11-01"\n---\n')
         code, data = self.raw()
         self.assertEqual(code, 1)
@@ -328,10 +338,13 @@ class RawLintOkfTest(CorpusTestCase):
 
     def test_migrated_raw_unit_passes_raw_lint(self):
         legacy_corpus(self.root)
+        for kind in ('sources', 'research'):
+            (self.root / 'raw' / kind).rmdir()
         result = self.cli('migrate', '--write', '--raw')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         code, data = self.raw()
-        self.assertEqual((code, data['findings']), (0, []))
+        # migrate не переносит единицы между папками: остаётся только предупреждение о раскладке.
+        self.assertEqual((code, [f['code'] for f in data['findings']]), (0, ['W_RAW_LEGACY']))
 
 
 if __name__ == '__main__':
