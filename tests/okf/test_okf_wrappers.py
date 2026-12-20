@@ -153,7 +153,7 @@ class OkfLintTest(CorpusTestCase):
             encoding='utf-8'), re.S)
         envelope = next(block for block in blocks if 'type: Source' in block)
         self.assertIn('x-llmwiki-retrieved:', envelope)
-        self.write('raw/2026-11-11-article/README.md', envelope + '# Материал\n')
+        self.write('raw/sources/2026-11-11-article/README.md', envelope + '# Материал\n')
         result = self.cli('okf-lint', '--json')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(json.loads(result.stdout)['findings'], [])

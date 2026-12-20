@@ -19,7 +19,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from _core import WikiError, discover_repository, without_code_lines
+from _core import WikiError, discover_repository, raw_unit_prefix, without_code_lines
 from _frontmatter import BOM, FrontmatterError, scan_okf_version, split_frontmatter
 from _okf import bundle_files
 from _raw import RETRIEVED
@@ -44,7 +44,6 @@ NEW_LOG_PREAMBLE = [
     'только дата `## YYYY-MM-DD`; новые даты идут сверху. Смысл прежних записей',
     'не переписывается, но их ссылки исправляются при переносе страниц. Формат',
     'записи описан в правилах журнала набора llm-wiki.']
-UNIT_RE = re.compile(r'\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*')
 DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 ENTRY_RE = re.compile(r'^## (\d{4}-\d{2}-\d{2})(?:[ \t]*(?:—|–|-|:)?[ \t]*(.*?))?[ \t]*$')
 H1_RE = re.compile(r'^ {0,3}#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$')
@@ -253,8 +252,13 @@ class Planner:
             return None
 
     def is_unit(self, path: Path) -> bool:
+        """README.md of a source unit: raw/sources/DATE-slug/ or, before 0.4, raw/DATE-slug/.
+
+        Research units are written by the current skills in their final form."""
         parts = path.relative_to(self.root).parts
-        return len(parts) == 3 and parts[2] == 'README.md' and bool(UNIT_RE.fullmatch(parts[1]))
+        prefix = raw_unit_prefix(parts)
+        return (prefix is not None and parts == (*prefix, 'README.md')
+                and (len(prefix) == 2 or prefix[1] == 'sources'))
 
     def create_index(self) -> None:
         body = [line for line in ROOT_INDEX_BODY

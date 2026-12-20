@@ -18,7 +18,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from _core import WikiError, discover_repository, real_parent, relative_path
+from _core import RAW_KINDS, WikiError, discover_repository, real_parent, relative_path
 from _frontmatter import FrontmatterError, scan_okf_version, split_frontmatter
 
 SOURCE = Path(__file__).resolve().parent / 'okf-source'
@@ -65,9 +65,11 @@ def require_yaml(command: str) -> None:
 def bundle_files(root: Path) -> list[Path]:
     """Corpus files that form the OKF bundle, symlinks included.
 
-    The root index.md and log.md, every page in knowledge/, raw/README.md and
-    the README.md of each raw unit. Other files in raw/ are attachments: source
-    material, not concepts, and possibly a foreign bundle (design §4)."""
+    The root index.md and log.md, every page in knowledge/, raw/README.md, the
+    README.md of raw/sources/ and raw/research/ and the README.md of each raw
+    unit: raw/sources/*/, raw/research/*/ and, before 0.4, raw/*/. Other files
+    in raw/ are attachments: source material, not concepts, and possibly a
+    foreign bundle (design §4)."""
     files = [root / name for name in ('index.md', 'log.md')
              if (root / name).is_file() or (root / name).is_symlink()]
     knowledge = root / 'knowledge'
@@ -77,9 +79,13 @@ def bundle_files(root: Path) -> list[Path]:
                      and not any(part.startswith('.') for part in path.relative_to(root).parts))
     raw = root / 'raw'
     if raw.is_dir():
-        candidates = [raw / 'README.md'] + [folder / 'README.md' for folder in raw.iterdir()
-                                            if folder.is_dir() and not folder.is_symlink()
-                                            and not folder.name.startswith('.')]
+        folders = [folder for folder in raw.iterdir()
+                   if folder.is_dir() and not folder.is_symlink() and not folder.name.startswith('.')]
+        for kind in RAW_KINDS:
+            if (raw / kind) in folders:
+                folders.extend(folder for folder in (raw / kind).iterdir()
+                               if folder.is_dir() and not folder.is_symlink() and not folder.name.startswith('.'))
+        candidates = [raw / 'README.md'] + [folder / 'README.md' for folder in folders]
         files.extend(path for path in candidates if path.is_file() or path.is_symlink())
     return sorted(set(files), key=lambda path: path.relative_to(root).as_posix())
 

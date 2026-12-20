@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Iterable
 from urllib.parse import unquote
 
-from _core import (WikiError, discover_repository, real_parent, link_destinations_in_text, relative_path,
+from _core import (WikiError, discover_repository, raw_unit_prefix, real_parent, link_destinations_in_text, relative_path,
                    resolve_link, without_code_lines)
 from _frontmatter import FrontmatterError, scan_okf_version, split_frontmatter
 
@@ -20,7 +20,6 @@ KINDS = {'type': 'W_META_TYPE', 'description': 'W_META_DESCRIPTION', 'sources': 
 DEFAULT_KINDS = ('type', 'description', 'sources')
 SERVICE_PAGES = ('GLOSSARY.md', 'SCHEMA.md')
 SKIPPED_NAMES = ('index.md', 'log.md')
-UNIT_RE = re.compile(r'\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*')
 FOOTNOTE_RE = re.compile(r'\[\^([^\]\s]+)\]')
 SCHEME_RE = re.compile(r'^[a-zA-Z][a-zA-Z0-9+.-]*:')
 NOT_CHECKED = ('Не проверяются: verified, stale_after и generated. Их заполняет навык или человек '
@@ -51,14 +50,18 @@ def as_list(value) -> list:
 
 
 def raw_unit(root: Path, target: Path) -> str | None:
-    """`/raw/DATE-slug/README.md` for any path inside a raw unit directory."""
+    """`/raw/<unit>/README.md` for any path inside a raw unit directory.
+
+    Units are raw/sources/DATE-slug/, raw/research/DATE-slug/ and, from
+    versions 0.1-0.3, raw/DATE-slug/."""
     try:
         parts = target.resolve().relative_to(root.resolve()).parts
     except ValueError:
         return None
-    if len(parts) >= 3 and parts[0] == 'raw' and UNIT_RE.fullmatch(parts[1]):
-        return f'/raw/{parts[1]}/README.md'
-    return None
+    prefix = raw_unit_prefix(parts)
+    if prefix is None or len(parts) == len(prefix):
+        return None
+    return '/' + '/'.join(prefix) + '/README.md'
 
 
 def resource_unit(root: Path, page: Path, value) -> str | None:
