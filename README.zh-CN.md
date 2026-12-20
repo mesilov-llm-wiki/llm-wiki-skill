@@ -29,7 +29,7 @@ python3 scripts/install.py /path/to/project --init-wiki
 上面的命令安装 `main` 分支的当前版本。要安装稳定版本，请按发布标签克隆仓库，并指定 `release` 通道：
 
 ```bash
-git clone --branch v0.3.0 https://github.com/mesilov/llm-wiki-skill.git
+git clone --branch v0.4.0 https://github.com/mesilov/llm-wiki-skill.git
 ```
 
 ```bash
