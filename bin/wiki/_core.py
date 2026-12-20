@@ -21,7 +21,9 @@ from urllib.parse import unquote, urlsplit
 
 from _frontmatter import scan_okf_version, scan_scalar, starts_with_frontmatter
 
-LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\n]+)\)")
+# A destination in angle brackets may contain ")" (CommonMark), so it is
+# matched as a separate alternative before the plain form.
+LINK_RE = re.compile(r"!?\[[^\]]*\]\([ \t]*(<[^<>\n]*>[^)\n]*|[^)\n]+)\)")
 
 REFERENCE_DEFINITION_RE = re.compile(r"^ {0,3}\[((?:\\.|[^\]\\])+)\]:[ \t]*(.+)$")
 
