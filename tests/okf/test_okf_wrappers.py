@@ -179,6 +179,96 @@ class OkfLintTest(CorpusTestCase):
         self.assertEqual(snapshot(self.root), before)
 
 
+EXTENSION_PAGE = ('---\ntype: Page\ndate: 2026-01-01\nx-acme-owner: me\n'
+                  'sources:\n  - resource: https://example.org/a\n    archived_at: 2026-01-02\n'
+                  '    x-acme-hash: h\n'
+                  'verified:\n  by: human:me\n  at: 2026-01-01T00:00:00Z\n  note: ok\n'
+                  'generated: {by: human:me, tool: x}\nexecutor: {resource: run.md, host: h}\n'
+                  'attester: {resource: run.md, mode: m}\n'
+                  'x-acme-extra:\n  plain: 1\n---\n# A\n')
+EXTENSION_KEYS = ['date', 'sources[0].archived_at', 'generated.tool', 'verified[0].note',
+                  'executor.host', 'attester.mode']
+
+
+@requires_yaml
+class OkfLintStrictExtensionsTest(CorpusTestCase):
+    def setUp(self):
+        super().setUp()
+        okf_corpus(self.root)
+        self.write('knowledge/run.md', '---\ntype: Page\n---\n# Run\n')
+
+    def lint(self, *args):
+        result = self.cli('okf-lint', '--json', *args)
+        return result.returncode, json.loads(result.stdout)
+
+    def test_default_output_and_code_unchanged(self):
+        self.write('knowledge/a.md', EXTENSION_PAGE)
+        code, data = self.lint()
+        self.assertEqual(code, 0, data)
+        self.assertEqual([f['code'] for f in data['findings']], ['I203'])
+        self.assertNotIn('extension_keys', data)
+
+    def test_strict_reports_top_level_and_nested_keys(self):
+        self.write('knowledge/a.md', EXTENSION_PAGE)
+        code, data = self.lint('--strict-extensions')
+        self.assertEqual(code, 1, data)
+        errors = [f for f in data['findings'] if f['code'] == 'E_OKF_X_PREFIX']
+        self.assertEqual([(f['severity'], f['path']) for f in errors], [('error', 'knowledge/a.md')])
+        self.assertNotIn('I203', {f['code'] for f in data['findings']})
+        self.assertEqual(data['extension_keys'], {'knowledge/a.md': EXTENSION_KEYS})
+        self.assertEqual(data['extension_prefix'], 'x-')
+        text = self.cli('okf-lint', '--strict-extensions').stdout
+        self.assertIn('sources[0].archived_at', text)
+        self.assertIn('Ключи без префикса x-: 6; страниц: 1.', text)
+
+    def test_strict_nested_key_alone_fails(self):
+        self.write('knowledge/a.md', '---\ntype: Page\nsources:\n  - resource: https://example.org/a\n'
+                                     '    archived_at: 2026-01-02\n---\n# A\n')
+        code, data = self.lint('--strict-extensions')
+        self.assertEqual(code, 1, data)
+        self.assertEqual(data['extension_keys'], {'knowledge/a.md': ['sources[0].archived_at']})
+
+    def test_strict_passes_with_prefixed_keys(self):
+        self.write('knowledge/a.md', '---\ntype: Page\nx-acme-date: 2026-01-01\nsources:\n'
+                                     '  - resource: https://example.org/a\n    x-acme-archived: 2026-01-02\n'
+                                     'x-acme-extra:\n  plain: 1\n---\n# A\n')
+        code, data = self.lint('--strict-extensions')
+        self.assertEqual(code, 0, data)
+        self.assertEqual((data['errors'], data['extension_keys']), (0, {}))
+        self.assertIn('Ключи без префикса x-: нет.', self.cli('okf-lint', '--strict-extensions').stdout)
+
+    def test_extension_prefix_requires_producer(self):
+        self.write('knowledge/a.md', '---\ntype: Page\nx-acme-owner: me\nx-other: 1\n---\n# A\n')
+        code, data = self.lint('--extension-prefix', 'x-acme-')
+        self.assertEqual(code, 1, data)
+        self.assertEqual(data['extension_keys'], {'knowledge/a.md': ['x-other']})
+        for bad in ('acme-', 'x-'):
+            result = self.cli('okf-lint', '--extension-prefix', bad)
+            self.assertEqual(result.returncode, 2, bad)
+            self.assertIn('x-<производитель>-', result.stderr)
+
+    def test_strict_skips_reserved_files_and_non_concepts(self):
+        self.write('index.md', '---\nokf_version: "0.3"\nlicense: MIT\nowner: me\n---\n# W\n\n'
+                               '* [Знания](knowledge/index.md)\n')
+        self.write('knowledge/note.md', '---\ndate: 2026-01-01\n---\n# Не понятие\n')
+        code, data = self.lint('--strict-extensions')
+        self.assertNotIn('E_OKF_X_PREFIX', {f['code'] for f in data['findings']}, data)
+        self.assertEqual(data['extension_keys'], {})
+
+    def test_strict_not_applied_when_okf_mode_off(self):
+        legacy_corpus(self.root)
+        (self.root / 'index.md').unlink()
+        code, data = self.lint('--strict-extensions')
+        self.assertEqual(code, 0, data)
+        self.assertNotIn('extension_keys', data)
+        self.assertIn('--strict-extensions не применён: режим OKF выключен.', data['limitations'])
+
+    def test_help_describes_flags(self):
+        text = self.cli('okf-lint', '--help').stdout
+        self.assertIn('--strict-extensions', text)
+        self.assertIn('--extension-prefix', text)
+
+
 @requires_yaml
 class OkfScanTest(CorpusTestCase):
     def scan(self, *args):
