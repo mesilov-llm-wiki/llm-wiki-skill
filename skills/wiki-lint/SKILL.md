@@ -19,6 +19,12 @@ license: MIT
    `index.md` внутри `knowledge/`, `E_LOG_FRONTMATTER` — `log.md`. В режиме OKF запусти
    `bin/wiki/okf-lint` (формат OKF) и `bin/wiki/meta-lint` (полнота профиля
    метаданных); им нужен PyYAML. Все эти команды только читают.
+   Префикс `x-` у собственных ключей frontmatter OKF лишь рекомендует, поэтому
+   `okf-lint` сообщает о ключах без него сведением `I203`. Если корпус требует
+   префикс, запусти `okf-lint --strict-extensions`: такие ключи, в том числе
+   в записях `sources` и `verified`, `generated`, `executor` и `attester`,
+   дают ошибку `E_OKF_X_PREFIX`. `--extension-prefix x-<производитель>-`
+   требует ещё и имя производителя.
    Находки `meta-lint` — список работы. Не заполняй `verified` и
    `stale_after` ради нулевого счётчика: их отсутствие не находка.
 3. Отдельно проверь смысл: есть ли основания у важных утверждений, верно ли

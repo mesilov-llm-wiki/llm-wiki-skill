@@ -21,7 +21,9 @@ from urllib.parse import unquote, urlsplit
 
 from _frontmatter import scan_okf_version, scan_scalar, starts_with_frontmatter
 
-LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\n]+)\)")
+# A destination in angle brackets may contain ")" (CommonMark), so it is
+# matched as a separate alternative before the plain form.
+LINK_RE = re.compile(r"!?\[[^\]]*\]\([ \t]*(<[^<>\n]*>[^)\n]*|[^)\n]+)\)")
 
 REFERENCE_DEFINITION_RE = re.compile(r"^ {0,3}\[((?:\\.|[^\]\\])+)\]:[ \t]*(.+)$")
 
@@ -34,6 +36,41 @@ INLINE_CODE_RE = re.compile(r"(`+)(.*?)\1")
 WINDOWS_ABSOLUTE_RE = re.compile(r"^[A-Za-z]:[\\/]")
 
 FENCE_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})(.*)$")
+
+RAW_KINDS = ('sources', 'research')  # raw/sources/ — материалы, raw/research/ — исследования (issue #60).
+RAW_SERVICE_FILES = ('README.md', 'index.md')  # Файлы, разрешённые в raw/ и в raw/<вид>/ вне единиц.
+RAW_UNIT_RE = re.compile(r"(\d{4}-\d{2}-\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def raw_unit_name(name: str) -> bool:
+    """Имя папки единицы raw: YYYY-MM-DD-slug с реальной датой."""
+    match = RAW_UNIT_RE.fullmatch(name)
+    if not match:
+        return False
+    try:
+        date.fromisoformat(match[1])
+    except ValueError:
+        return False
+    return True
+
+
+def raw_unit_prefix(parts: tuple[str, ...]) -> tuple[str, ...] | None:
+    """Части пути папки единицы raw, в которой лежит путь, или None.
+
+    parts — путь относительно корня корпуса. Новая раскладка —
+    raw/sources/YYYY-MM-DD-slug/ и raw/research/YYYY-MM-DD-slug/; прежняя,
+    версий 0.1–0.3, — raw/YYYY-MM-DD-slug/."""
+    if len(parts) >= 3 and parts[0] == 'raw' and parts[1] in RAW_KINDS and raw_unit_name(parts[2]):
+        return parts[:3]
+    if len(parts) >= 2 and parts[0] == 'raw' and raw_unit_name(parts[1]):
+        return parts[:2]
+    return None
+
+
+def raw_new_layout(root: Path) -> bool:
+    """Корпус перешёл на раскладку raw/sources/ и raw/research/."""
+    return any((root / 'raw' / kind).is_dir() for kind in RAW_KINDS)
+
 
 class WikiError(RuntimeError):
     """Контролируемая ошибка вызова harness."""

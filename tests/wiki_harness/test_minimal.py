@@ -11,6 +11,11 @@ requires_yaml = unittest.skipUnless(importlib.util.find_spec('yaml'),
                                     'raw-lint требует PyYAML из bin/wiki/requirements.txt')
 
 
+def unit_findings(result):
+    """Находки raw-lint без предупреждения о прежней раскладке raw/ (issue #60)."""
+    return [f for f in json.loads(result.stdout)['findings'] if f['code'] != 'W_RAW_LEGACY']
+
+
 class MinimalTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -123,14 +128,14 @@ class MinimalTest(unittest.TestCase):
         readme.write_text('---\nsource: "Interview"\nx-llmwiki-retrieved: "2026-11-11"\n---\n# Note\n')
         result = self.run_cli('raw-lint', '--json')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(json.loads(result.stdout)['findings'], [])
+        self.assertEqual(unit_findings(result), [])
         # Без режима OKF прежний ключ принимается молча: поведение 0.2.0 не меняется.
         readme.write_text('---\nsource: "Interview"\nretrieved: "2026-11-11"\n---\n# Note\n')
-        self.assertEqual(json.loads(self.run_cli('raw-lint', '--json').stdout)['findings'], [])
+        self.assertEqual(unit_findings(self.run_cli('raw-lint', '--json')), [])
         readme.write_text('---\nsource: "Interview"\nx-llmwiki-retrieved: "2026-02-30"\n---\n# Note\n')
         result = self.run_cli('raw-lint', '--json')
         self.assertEqual(result.returncode, 1, result.stdout)
-        self.assertEqual([f['code'] for f in json.loads(result.stdout)['findings']], ['E_RAW_DATE'])
+        self.assertEqual([f['code'] for f in unit_findings(result)], ['E_RAW_DATE'])
 
     @requires_yaml
     def test_raw_does_not_execute_yaml(self):

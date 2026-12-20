@@ -18,8 +18,8 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from _core import WikiError, discover_repository, real_parent, relative_path
-from _frontmatter import scan_okf_version
+from _core import RAW_KINDS, WikiError, discover_repository, real_parent, relative_path
+from _frontmatter import FrontmatterError, scan_okf_version, split_frontmatter
 
 SOURCE = Path(__file__).resolve().parent / 'okf-source'
 SCRIPTS = {
@@ -29,6 +29,23 @@ SCRIPTS = {
 MIGRATE_HINT = 'режим OKF выключен: в корневом index.md нет okf_version; план перевода — bin/wiki/migrate'
 MODE_OFF_CODES = {'W125', 'E004', 'E006'}  # Не зависят от объявленной версии.
 LABELS = {'error': 'ОШИБКА', 'warning': 'ПРЕДУПРЕЖДЕНИЕ', 'info': 'СВЕДЕНИЕ'}
+EXTENSION_CODE = 'E_OKF_X_PREFIX'
+# Keys OKF 0.3 defines at the top level of a concept: KNOWN_KEYS in validate.py.
+CONCEPT_KEYS = frozenset({
+    'type', 'title', 'description', 'resource', 'tags', 'sources', 'usage_window',
+    'generated', 'verified', 'status', 'superseded_by', 'stale_after', 'runtime',
+    'parameters', 'computation', 'executor', 'attester', 'timestamp',
+})
+# Mappings that section 4.1 names as places for extension keys, with their own fields.
+NESTED_KEYS = {
+    'sources': frozenset({'resource', 'id', 'title', 'author', 'usage_count', 'last_modified',
+                          'usage_window'}),
+    'generated': frozenset({'by', 'at'}),
+    'verified': frozenset({'by', 'at'}),
+    'executor': frozenset({'resource', 'receipt'}),
+    'attester': frozenset({'resource'}),
+}
+LIST_FIELDS = {'sources', 'verified'}
 TRUST = {'human-reviewed': 'проверена человеком', 'machine-confirmed': 'подтверждена процессом',
          'unverified': 'не проверена'}
 
@@ -48,9 +65,11 @@ def require_yaml(command: str) -> None:
 def bundle_files(root: Path) -> list[Path]:
     """Corpus files that form the OKF bundle, symlinks included.
 
-    The root index.md and log.md, every page in knowledge/, raw/README.md and
-    the README.md of each raw unit. Other files in raw/ are attachments: source
-    material, not concepts, and possibly a foreign bundle (design §4)."""
+    The root index.md and log.md, every page in knowledge/, raw/README.md, the
+    README.md of raw/sources/ and raw/research/ and the README.md of each raw
+    unit: raw/sources/*/, raw/research/*/ and, before 0.4, raw/*/. Other files
+    in raw/ are attachments: source material, not concepts, and possibly a
+    foreign bundle (design §4)."""
     files = [root / name for name in ('index.md', 'log.md')
              if (root / name).is_file() or (root / name).is_symlink()]
     knowledge = root / 'knowledge'
@@ -60,9 +79,13 @@ def bundle_files(root: Path) -> list[Path]:
                      and not any(part.startswith('.') for part in path.relative_to(root).parts))
     raw = root / 'raw'
     if raw.is_dir():
-        candidates = [raw / 'README.md'] + [folder / 'README.md' for folder in raw.iterdir()
-                                            if folder.is_dir() and not folder.is_symlink()
-                                            and not folder.name.startswith('.')]
+        folders = [folder for folder in raw.iterdir()
+                   if folder.is_dir() and not folder.is_symlink() and not folder.name.startswith('.')]
+        for kind in RAW_KINDS:
+            if (raw / kind) in folders:
+                folders.extend(folder for folder in (raw / kind).iterdir()
+                               if folder.is_dir() and not folder.is_symlink() and not folder.name.startswith('.'))
+        candidates = [raw / 'README.md'] + [folder / 'README.md' for folder in folders]
         files.extend(path for path in candidates if path.is_file() or path.is_symlink())
     return sorted(set(files), key=lambda path: path.relative_to(root).as_posix())
 
@@ -144,13 +167,71 @@ def fail(args, error: Exception) -> int:
     return 2
 
 
+
+def unprefixed_keys(meta: dict, prefix: str) -> list[str]:
+    """Paths of extension keys that do not start with prefix (OKF 0.3 section 4.1).
+
+    Checks the top level of a concept and the mappings that section 4.1 names:
+    a sources entry, generated, a verified entry, executor and attester. Keys
+    under an extension key belong to that extension and are not checked."""
+    found = [str(key) for key in meta
+             if str(key) not in CONCEPT_KEYS and not str(key).startswith(prefix)]
+    for field, known in NESTED_KEYS.items():
+        value = meta.get(field)
+        if field in LIST_FIELDS:
+            # A bare mapping is a one-item list (section 5.2), as in validate.py.
+            items = value if isinstance(value, list) else [value]
+            entries = [(f'{field}[{index}]', entry) for index, entry in enumerate(items)]
+        else:
+            entries = [(field, value)]
+        for name, entry in entries:
+            if isinstance(entry, dict):
+                found.extend(f'{name}.{key}' for key in entry
+                             if str(key) not in known and not str(key).startswith(prefix))
+    return found
+
+
+def extension_report(root: Path, prefix: str) -> dict[str, list[str]]:
+    """Concept pages with extension keys that lack the prefix: path -> key paths.
+
+    Concepts are the files validate.py checks as such: not index.md or log.md,
+    with frontmatter that parses and a non-empty type. A page whose frontmatter
+    does not parse is left to validate.py, which reports it."""
+    report = {}
+    for path in page_files(root):
+        if path.name in ('index.md', 'log.md'):
+            continue
+        try:
+            frontmatter = split_frontmatter(path.read_text(encoding='utf-8'))
+        except (FrontmatterError, OSError, UnicodeError):
+            continue
+        concept_type = frontmatter.data.get('type')
+        if not frontmatter.present or not isinstance(concept_type, str) or not concept_type.strip():
+            continue
+        keys = unprefixed_keys(frontmatter.data, prefix)
+        if keys:
+            report[path.relative_to(root).as_posix()] = keys
+    return report
+
+
 def lint_main() -> int:
     parser = argparse.ArgumentParser(
         description='Проверка формата OKF 0.3 через validate.py апстрима; только чтение.')
     parser.add_argument('--project', type=Path, help='корень корпуса с raw/ и knowledge/')
     parser.add_argument('--now', help='текущее время RFC 3339 для проверки stale_after')
     parser.add_argument('--json', action='store_true')
+    parser.add_argument('--strict-extensions', action='store_true',
+                        help='собственные ключи frontmatter без префикса x- — ошибка '
+                             f'{EXTENSION_CODE}, а не сведение I203; проверяются и записи sources '
+                             'и verified, generated, executor, attester')
+    parser.add_argument('--extension-prefix', metavar='ПРЕФИКС',
+                        help='требуемый префикс ключей, например x-acme-; включает --strict-extensions')
     args = parser.parse_args()
+    if args.extension_prefix is not None:
+        if not args.extension_prefix.startswith('x-') or args.extension_prefix == 'x-':
+            parser.error('--extension-prefix: нужна форма x-<производитель>-, например x-acme-')
+        args.strict_extensions = True
+    prefix = args.extension_prefix or 'x-'
     try:
         require_yaml('okf-lint')
         root = discover_repository(args.project)
@@ -158,6 +239,7 @@ def lint_main() -> int:
         if mode_off:
             print(f'Замечание: {MIGRATE_HINT}', file=sys.stderr)
         upstream = run_upstream('validate.py', root, ['--now', args.now] if args.now else [])
+        strict = args.strict_extensions and not mode_off
         findings, filtered = [], 0
         for item in upstream.get('findings', []):
             if not in_scope(item.get('path', '')):
@@ -165,12 +247,19 @@ def lint_main() -> int:
                 continue
             if mode_off and item['code'] not in MODE_OFF_CODES:
                 continue  # До миграции страницы не обязаны соответствовать OKF.
+            if strict and item['code'] == 'I203':
+                continue  # Заменено ошибками EXTENSION_CODE.
             findings.append({'severity': item['level'], 'code': item['code'], 'path': item['path'],
                              'line': item.get('line'), 'message': item['message']})
         if mode_off and not any(f['code'] == 'W125' for f in findings):
             # validate.py молчит о версии, когда frontmatter корневого index.md не разбирается.
             findings.insert(0, {'severity': 'warning', 'code': 'W125', 'path': 'index.md', 'line': 1,
                                 'message': 'add okf_version: "0.3" to the root index.md (section 8.1)'})
+        extensions = extension_report(root, prefix) if strict else {}
+        for path, keys in extensions.items():
+            findings.append({'severity': 'error', 'code': EXTENSION_CODE, 'path': path, 'line': 1,
+                             'message': f"собственные ключи без префикса {prefix}: {', '.join(keys)} "
+                                        '(OKF 0.3, раздел 4.1)'})
         counts = {level: sum(f['severity'] == level for f in findings) for level in LABELS}
         limitations = ['Проверены форма frontmatter, зарезервированные файлы и разрешение путей; '
                        'смысл, достоверность и обоснованность дат не проверены.',
@@ -178,16 +267,29 @@ def lint_main() -> int:
         if mode_off:
             limitations[0] = ('Режим OKF выключен: проверено только отсутствие frontmatter в зарезервированных '
                               'файлах (E004, E006); формат страниц не проверен.')
+            if args.strict_extensions:
+                limitations.append('--strict-extensions не применён: режим OKF выключен.')
+        elif strict:
+            limitations.append('Ключи без префикса проверены на верхнем уровне понятий и в записях sources '
+                               'и verified, generated, executor и attester; другие вложенные структуры '
+                               'не проверены.')
         report = {'okf_version': None if mode_off else upstream.get('okf_version'), 'findings': findings,
                   'errors': counts['error'], 'warnings': counts['warning'], 'info': counts['info'],
                   'files_checked': len(page_files(root)), 'filtered': filtered,
                   'limitations': limitations}
+        if strict:
+            report['extension_prefix'] = prefix
+            report['extension_keys'] = extensions
         lines = []
         for f in findings:
             location = f"{f['path']}:{f['line']}" if f['line'] else f['path']
             lines.append(f"{LABELS[f['severity']]} {f['code']} {location}: {f['message']}")
         if filtered:
             lines.append(f'Отброшено находок вне raw/ и knowledge/: {filtered}.')
+        if strict:
+            total = sum(len(keys) for keys in extensions.values())
+            lines.append(f'Ключи без префикса {prefix}: {total}; страниц: {len(extensions)}.'
+                         if extensions else f'Ключи без префикса {prefix}: нет.')
         lines.append(f"Итог: {counts['error']} блокирующих ошибок, {counts['warning']} предупреждений, "
                      f"{counts['info']} сведений.")
         return emit(args, report, lines, 1 if counts['error'] else 0)

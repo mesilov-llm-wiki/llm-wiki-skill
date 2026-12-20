@@ -63,6 +63,28 @@ class LinkLintTest(WikiCliTestCase):
         self.assertIn("E_LINK_MISSING", result.stdout)
         self.assertIn("knowledge/source.md:2", result.stdout)
 
+    def test_accepts_angle_bracket_link_with_parentheses(self):
+        target = "raw/2026-01-01-demo/01. Доклад (ЭПД) - Автор/слайды/01.png"
+        self.write(target, "")
+        self.write(
+            "knowledge/source.md",
+            f"[Слайд](<../{target}>)\n![Слайд](<../{target}> \"Титул\")\n",
+        )
+
+        result = self.run_cli("lint")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("E_LINK_MISSING", result.stdout)
+
+    def test_reports_missing_angle_bracket_link_with_full_path(self):
+        self.write("knowledge/source.md", "[Нет](<нет (копия).md>)\n")
+
+        result = self.run_cli("lint")
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("E_LINK_MISSING knowledge/source.md:1", result.stdout)
+        self.assertIn("нет (копия).md", result.stdout)
+
     def test_accepts_fragment_only_anchor(self):
         self.write("knowledge/source.md", "# Раздел\n[Выше](#раздел)\n")
 

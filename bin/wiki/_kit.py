@@ -51,7 +51,7 @@ def required_resources():
     required = [Path('skills') / name / 'SKILL.md' for name in SKILLS]
     required.extend(Path('skills') / name / 'LICENSE' for name in SKILLS)
     required.extend(Path('skills/wiki-query/references') / name for name in (
-        'contract.md', 'writing.md', 'raw.md'))
+        'contract.md', 'reading-policy.md', 'writing.md', 'raw.md'))
     required.extend(Path('skills/wiki-query/references/utr-source') / name for name in (
         'skills/simple-russian/SKILL.source.md',
         'skills/simple-russian/references/checklist.md',

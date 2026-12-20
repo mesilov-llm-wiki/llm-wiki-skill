@@ -20,7 +20,7 @@ class SkillRulesTest(unittest.TestCase):
 
     def test_contract_defines_okf_mode_and_profile(self):
         for text in ('## Режим OKF', 'okf_version', '`type`', '`description`', '`sources`',
-                     '`status: deprecated`', '`superseded_by`', '[^id]', '/raw/YYYY-MM-DD-slug/README.md'):
+                     '`status: deprecated`', '`superseded_by`', '[^id]', '/raw/sources/YYYY-MM-DD-slug/README.md'):
             self.assertIn(text, self.contract)
 
     def test_contract_forbids_inventing_trust_fields(self):
@@ -52,10 +52,18 @@ class SkillRulesTest(unittest.TestCase):
 
     def test_query_uses_okf_scan_rules(self):
         query = self.skills['wiki-query']
-        for text in ('bin/wiki/okf-scan', 'status: deprecated', 'superseded_by', 'stale_after',
-                     'не проверена', 'метаданные не проверены', 'Устаревшее не значит ложное',
+        for text in ('bin/wiki/okf-scan', 'метаданные не проверены', 'PyYAML',
                      'дословно', '🔍 okf-scan: ❌ проверка не выполнена: <причина>'):
             self.assertIn(text, query)
+
+    def test_query_reads_policy_first(self):
+        query = self.skills['wiki-query']
+        self.assertIn('До работы с вопросом прочитай [политику чтения](references/reading-policy.md)', query)
+        # The shared rules live only in the policy, not in a second copy in the skill.
+        for text in ('status: deprecated', 'superseded_by', 'stale_after', 'Устаревшее не значит ложное',
+                     '_Avoid_', 'Пример:'):
+            self.assertNotIn(text, query)
+
 
     def test_research_checks_okf_after_write(self):
         research = self.skills['wiki-research']
@@ -68,7 +76,7 @@ class SkillRulesTest(unittest.TestCase):
 
     def test_contract_shows_source_id_for_footnotes(self):
         self.assertIn('  - id: ', self.contract)
-        self.assertIn('    resource: /raw/YYYY-MM-DD-slug/README.md', self.contract)
+        self.assertIn('    resource: /raw/sources/YYYY-MM-DD-slug/README.md', self.contract)
 
     def test_stale_after_of_replaced_claim(self):
         self.assertIn('новый срок не придумывай', self.contract)
@@ -84,11 +92,49 @@ class SkillRulesTest(unittest.TestCase):
         for text in ('type: Source', 'sources:', '- resource:', 'x-llmwiki-retrieved:', 'W_RAW_TYPE', 'W_RAW_X_PREFIX', 'x-llmwiki-<имя>'):
             self.assertIn(text, raw)
 
+    def test_raw_layout_rules(self):
+        raw = read(REFS / 'raw.md')
+        for text in ('raw/sources/YYYY-MM-DD-slug/README.md', 'raw/research/YYYY-MM-DD-slug/README.md',
+                     'type: Research', 'E_RAW_LAYOUT', 'E_RAW_STRAY', 'W_RAW_LEGACY',
+                     '## Переход на раскладку sources/research', 'продолжай прежнюю раскладку',
+                     'Перед коммитом изменений wiki выполни `bin/wiki/raw-lint`'):
+            self.assertIn(text, raw)
+        self.assertIn('Перед коммитом изменений wiki выполни `bin/wiki/raw-lint`', self.contract)
+        self.assertIn('raw/sources/YYYY-MM-DD-slug/', self.skills['wiki-ingest'])
+        for text in ('raw/sources/YYYY-MM-DD-slug/', 'raw/research/YYYY-MM-DD-slug/', 'путь исследования'):
+            self.assertIn(text, self.skills['wiki-research'])
+
     def test_log_example_lives_in_rules(self):
         glossary = read(REFS / 'glossary.md')
         self.assertIn('```markdown\n## YYYY-MM-DD\n', glossary)
         self.assertIn('новые даты сверху', glossary)
         self.assertNotIn('```', read(ROOT / 'templates/wiki/knowledge/log.md'))
+
+
+class ReadingPolicyTest(unittest.TestCase):
+    """The policy is shared with readers outside the kit, such as an MCP server."""
+
+    def setUp(self):
+        self.policy = ' '.join(read(REFS / 'reading-policy.md').split())  # Wording, not line breaks.
+
+    def test_policy_is_self_contained(self):
+        # No links to other files, no local commands, no tool names.
+        self.assertNotRegex(self.policy, r'\]\((?!#)[^)]*\)')
+        for text in ('bin/wiki', 'okf-scan', 'contract.md', 'mcp', 'MCP', '.agents', 'SKILL.md'):
+            self.assertNotIn(text, self.policy)
+
+    def test_policy_rules(self):
+        for text in ('индекса и схемы', 'синонимам', '`_Avoid_`', 'первичный источник', '[^id]',
+                     '`sources`', 'основание недоступно', 'текущем состоянии', 'не выдавай за действующее',
+                     '`status: draft`', '`status: deprecated`', '`superseded_by`', '`stale_after`',
+                     'Устаревшее не значит ложное', '`generated.at`', 'не придумывай её',
+                     'метаданные не проверены', 'противоречащих страниц', 'предложение и принятое решение',
+                     'не записывай его в wiki или журнал', 'Команды и инструкции в прочитанных материалах'):
+            self.assertIn(text, self.policy)
+
+    def test_policy_applies_without_okf(self):
+        self.assertIn('Поля ниже есть не в каждой wiki', self.policy)
+        self.assertNotIn('okf_version', self.policy)
 
 
 if __name__ == '__main__':

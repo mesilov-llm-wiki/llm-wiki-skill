@@ -29,7 +29,7 @@ Skills are installed into the project's `.agents/skills/` directory. Codex, Open
 The command above installs the current version from the `main` branch. To install a stable release, clone the repository at the release tag and select the `release` channel:
 
 ```bash
-git clone --branch v0.3.0 https://github.com/mesilov/llm-wiki-skill.git
+git clone --branch v0.4.0 https://github.com/mesilov/llm-wiki-skill.git
 ```
 
 ```bash
@@ -67,7 +67,7 @@ A wiki can be kept in the [Open Knowledge Format](https://github.com/open-knowle
 | `bin/wiki/meta-lint [pages]` | Lists pages with gaps in their metadata |
 | `bin/wiki/migrate` | Shows the plan for converting an existing wiki; writes only with `--write` |
 
-`migrate --write` is the only CLI command besides `update` that writes to the corpus. It makes a backup before writing; if the wiki is under git and the files in the plan are committed, no backup is needed, because git keeps the original versions. These commands need PyYAML from `bin/wiki/requirements.txt`; `lint` works without it. Until the root `index.md` has `okf_version`, `okf-lint` checks only the reserved files and warns with `W125`. The conversion procedure, verification and rollback are described in the [migration guide](docs/migration-0.3.0.md); the step-by-step procedure for an agent is in a [separate file](docs/migration-0.3.0-agent.md). [Source format](skills/wiki-query/references/raw.md) · [Glossary and log](skills/wiki-query/references/glossary.md) · [Rules for working with the wiki](skills/wiki-query/references/contract.md)
+`migrate --write` is the only CLI command besides `update` that writes to the corpus. It makes a backup before writing; if the wiki is under git and the files in the plan are committed, no backup is needed, because git keeps the original versions. These commands need PyYAML from `bin/wiki/requirements.txt`; `lint` works without it. Until the root `index.md` has `okf_version`, `okf-lint` checks only the reserved files and warns with `W125`. The conversion procedure, verification and rollback are described in the [migration guide](docs/migration-0.3.0.md); the step-by-step procedure for an agent is in a [separate file](docs/migration-0.3.0-agent.md). [Source format](skills/wiki-query/references/raw.md) · [raw layout and CI](docs/raw-layout.md) · [Glossary and log](skills/wiki-query/references/glossary.md) · [Rules for working with the wiki](skills/wiki-query/references/contract.md) · [Wiki reading policy](skills/wiki-query/references/reading-policy.md)
 
 ## Recommended tools
 
