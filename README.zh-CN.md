@@ -67,7 +67,7 @@ wiki 可以采用 [Open Knowledge Format](https://github.com/open-knowledge-form
 | `bin/wiki/meta-lint [页面]` | 列出元数据不完整的页面 |
 | `bin/wiki/migrate` | 显示已有 wiki 的转换计划；只有加 `--write` 才会写入 |
 
-除 `update` 外，`migrate --write` 是唯一会写入语料库的 CLI 命令。写入前它会做备份；如果 wiki 在 git 管理之下且计划中的文件都已提交，则不需要备份，原始版本由 git 保存。这些命令需要 `bin/wiki/requirements.txt` 中的 PyYAML；`lint` 不需要它。在根目录 `index.md` 没有 `okf_version` 之前，`okf-lint` 只检查保留文件，并给出警告 `W125`。转换步骤、检查和回滚见[迁移指南](docs/migration-0.3.0.md)；供智能体使用的分步流程见[单独的文件](docs/migration-0.3.0-agent.md)。[来源格式](skills/wiki-query/references/raw.md) · [术语表和日志](skills/wiki-query/references/glossary.md) · [wiki 工作规则](skills/wiki-query/references/contract.md)
+除 `update` 外，`migrate --write` 是唯一会写入语料库的 CLI 命令。写入前它会做备份；如果 wiki 在 git 管理之下且计划中的文件都已提交，则不需要备份，原始版本由 git 保存。这些命令需要 `bin/wiki/requirements.txt` 中的 PyYAML；`lint` 不需要它。在根目录 `index.md` 没有 `okf_version` 之前，`okf-lint` 只检查保留文件，并给出警告 `W125`。转换步骤、检查和回滚见[迁移指南](docs/migration-0.3.0.md)；供智能体使用的分步流程见[单独的文件](docs/migration-0.3.0-agent.md)。[来源格式](skills/wiki-query/references/raw.md) · [术语表和日志](skills/wiki-query/references/glossary.md) · [wiki 工作规则](skills/wiki-query/references/contract.md) · [wiki 阅读规则](skills/wiki-query/references/reading-policy.md)
 
 ## 推荐工具
 

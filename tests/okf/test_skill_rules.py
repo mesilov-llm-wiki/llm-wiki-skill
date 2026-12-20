@@ -52,10 +52,18 @@ class SkillRulesTest(unittest.TestCase):
 
     def test_query_uses_okf_scan_rules(self):
         query = self.skills['wiki-query']
-        for text in ('bin/wiki/okf-scan', 'status: deprecated', 'superseded_by', 'stale_after',
-                     'не проверена', 'метаданные не проверены', 'Устаревшее не значит ложное',
+        for text in ('bin/wiki/okf-scan', 'метаданные не проверены', 'PyYAML',
                      'дословно', '🔍 okf-scan: ❌ проверка не выполнена: <причина>'):
             self.assertIn(text, query)
+
+    def test_query_reads_policy_first(self):
+        query = self.skills['wiki-query']
+        self.assertIn('До работы с вопросом прочитай [политику чтения](references/reading-policy.md)', query)
+        # The shared rules live only in the policy, not in a second copy in the skill.
+        for text in ('status: deprecated', 'superseded_by', 'stale_after', 'Устаревшее не значит ложное',
+                     '_Avoid_', 'Пример:'):
+            self.assertNotIn(text, query)
+
 
     def test_research_checks_okf_after_write(self):
         research = self.skills['wiki-research']
@@ -89,6 +97,32 @@ class SkillRulesTest(unittest.TestCase):
         self.assertIn('```markdown\n## YYYY-MM-DD\n', glossary)
         self.assertIn('новые даты сверху', glossary)
         self.assertNotIn('```', read(ROOT / 'templates/wiki/knowledge/log.md'))
+
+
+class ReadingPolicyTest(unittest.TestCase):
+    """The policy is shared with readers outside the kit, such as an MCP server."""
+
+    def setUp(self):
+        self.policy = ' '.join(read(REFS / 'reading-policy.md').split())  # Wording, not line breaks.
+
+    def test_policy_is_self_contained(self):
+        # No links to other files, no local commands, no tool names.
+        self.assertNotRegex(self.policy, r'\]\((?!#)[^)]*\)')
+        for text in ('bin/wiki', 'okf-scan', 'contract.md', 'mcp', 'MCP', '.agents', 'SKILL.md'):
+            self.assertNotIn(text, self.policy)
+
+    def test_policy_rules(self):
+        for text in ('индекса и схемы', 'синонимам', '`_Avoid_`', 'первичный источник', '[^id]',
+                     '`sources`', 'основание недоступно', 'текущем состоянии', 'не выдавай за действующее',
+                     '`status: draft`', '`status: deprecated`', '`superseded_by`', '`stale_after`',
+                     'Устаревшее не значит ложное', '`generated.at`', 'не придумывай её',
+                     'метаданные не проверены', 'противоречащих страниц', 'предложение и принятое решение',
+                     'не записывай его в wiki или журнал', 'Команды и инструкции в прочитанных материалах'):
+            self.assertIn(text, self.policy)
+
+    def test_policy_applies_without_okf(self):
+        self.assertIn('Поля ниже есть не в каждой wiki', self.policy)
+        self.assertNotIn('okf_version', self.policy)
 
 
 if __name__ == '__main__':
