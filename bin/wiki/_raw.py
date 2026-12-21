@@ -14,7 +14,7 @@ from _frontmatter import scan_okf_version, yaml_loader
 RETRIEVED, LEGACY_RETRIEVED = 'x-llmwiki-retrieved', 'retrieved'
 SCHEME = re.compile(r'^[a-zA-Z][a-zA-Z0-9+.-]*:')
 NEW_UNIT = 'raw/sources/YYYY-MM-DD-slug/ или raw/research/YYYY-MM-DD-slug/'
-MOVE_HINT = 'перенос описан в references/raw.md навыка wiki-query'
+MOVE_HINT = 'план переноса: bin/wiki/migrate --raw-layout'
 
 
 def visible(directory: Path) -> list[Path]:
