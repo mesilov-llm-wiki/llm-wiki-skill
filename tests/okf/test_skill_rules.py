@@ -96,7 +96,8 @@ class SkillRulesTest(unittest.TestCase):
         raw = read(REFS / 'raw.md')
         for text in ('raw/sources/YYYY-MM-DD-slug/README.md', 'raw/research/YYYY-MM-DD-slug/README.md',
                      'type: Research', 'E_RAW_LAYOUT', 'E_RAW_STRAY', 'W_RAW_LEGACY',
-                     '## Переход на раскладку sources/research', 'продолжай прежнюю раскладку',
+                     '## Переход на раскладку sources/research', 'bin/wiki/migrate --raw-layout',
+                     '--research raw/YYYY-MM-DD-slug', 'продолжай прежнюю раскладку',
                      'Перед коммитом изменений wiki выполни `bin/wiki/raw-lint`'):
             self.assertIn(text, raw)
         self.assertIn('Перед коммитом изменений wiki выполни `bin/wiki/raw-lint`', self.contract)
