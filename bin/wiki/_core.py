@@ -72,6 +72,33 @@ def raw_new_layout(root: Path) -> bool:
     return any((root / 'raw' / kind).is_dir() for kind in RAW_KINDS)
 
 
+def walk_legacy_raw(raw: Path):
+    """Обход прежней раскладки raw/ для raw-lint и migrate --raw-layout: пары (вид, путь).
+
+    unit — единица, в том числе внутри папок категорий; folder — папка категории,
+    отдаётся до своего содержимого; stray — файл вне единицы; kind — raw/sources
+    или raw/research; symlink — ссылка, обход по ней не идёт. Скрытые имена и
+    служебные файлы в raw/ пропускаются, внутрь единиц обход не заходит."""
+    def walk(directory: Path):
+        for entry in sorted(directory.iterdir()):
+            if entry.name.startswith('.'):
+                continue
+            if entry.is_symlink():
+                yield 'symlink', entry
+            elif directory == raw and entry.name in RAW_KINDS:
+                yield 'kind', entry
+            elif entry.is_dir():
+                if raw_unit_name(entry.name):
+                    yield 'unit', entry
+                else:
+                    yield 'folder', entry
+                    yield from walk(entry)
+            elif not (directory == raw and entry.name in RAW_SERVICE_FILES):
+                yield 'stray', entry
+
+    return walk(raw)
+
+
 class WikiError(RuntimeError):
     """Контролируемая ошибка вызова harness."""
 

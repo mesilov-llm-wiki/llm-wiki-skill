@@ -18,8 +18,8 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 from uuid import uuid4
 
-from _core import (INLINE_CODE_RE, LINK_RE, RAW_KINDS, RAW_SERVICE_FILES, REFERENCE_DEFINITION_RE, WikiError,
-                   raw_unit_name, without_code_lines)
+from _core import (INLINE_CODE_RE, LINK_RE, RAW_KINDS, REFERENCE_DEFINITION_RE, WikiError, raw_unit_name,
+                   walk_legacy_raw, without_code_lines)
 from _frontmatter import scan_okf_version
 
 SLUG_RE = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
@@ -90,28 +90,22 @@ class Planner:
 
     # ---- discovery ----------------------------------------------------------
 
-    def walk(self, directory: Path) -> None:
-        for entry in sorted(directory.iterdir()):
-            if entry.name.startswith('.'):
-                continue
+    def walk(self) -> None:
+        for sort, entry in walk_legacy_raw(self.raw):
             name = rel(self.root, entry)
-            if entry.is_symlink():
-                self.block(name, 'L_SYMLINK', 'symlink в raw/: перенос не следует по ссылкам; уберите его вручную')
-            elif directory == self.raw and entry.name in RAW_KINDS:
-                if not entry.is_dir():
-                    self.block(name, 'L_KIND_FILE', f'raw/{entry.name} — файл, а нужен каталог')
-                    continue
-                for item in sorted(entry.iterdir()):
-                    if item.is_dir() and not item.is_symlink() and raw_unit_name(item.name):
-                        self.current.append(item)
-            elif entry.is_dir():
-                if raw_unit_name(entry.name):
-                    self.units.append(entry)
-                else:
-                    self.folders.append(entry)
-                    self.walk(entry)
-            elif not (directory == self.raw and entry.name in RAW_SERVICE_FILES):
+            if sort == 'unit':
+                self.units.append(entry)
+            elif sort == 'folder':
+                self.folders.append(entry)
+            elif sort == 'stray':
                 self.strays.append(name)
+            elif sort == 'symlink':
+                self.block(name, 'L_SYMLINK', 'symlink в raw/: перенос не следует по ссылкам; уберите его вручную')
+            elif not entry.is_dir():
+                self.block(name, 'L_KIND_FILE', f'raw/{entry.name} — файл, а нужен каталог')
+            else:
+                self.current.extend(item for item in sorted(entry.iterdir())
+                                    if item.is_dir() and not item.is_symlink() and raw_unit_name(item.name))
 
     def targets(self) -> None:
         known = {rel(self.root, unit) for unit in self.units}
@@ -311,7 +305,7 @@ class Planner:
     def run(self) -> LayoutPlan:
         if not self.raw.is_dir() or self.raw.is_symlink():
             raise WikiError('Нет каталога raw/')
-        self.walk(self.raw)
+        self.walk()
         self.targets()
         if self.plan.blockers:
             return self.plan
