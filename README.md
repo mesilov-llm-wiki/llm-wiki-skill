@@ -29,7 +29,7 @@ Skills are installed into the project's `.agents/skills/` directory. Codex, Open
 The command above installs the current version from the `main` branch. To install a stable release, clone the repository at the release tag and select the `release` channel:
 
 ```bash
-git clone --branch v0.4.1 https://github.com/mesilov/llm-wiki-skill.git
+git clone --branch v0.4.2 https://github.com/mesilov/llm-wiki-skill.git
 ```
 
 ```bash
