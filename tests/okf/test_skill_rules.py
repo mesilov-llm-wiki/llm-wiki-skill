@@ -96,7 +96,8 @@ class SkillRulesTest(unittest.TestCase):
         raw = read(REFS / 'raw.md')
         for text in ('raw/sources/YYYY-MM-DD-slug/README.md', 'raw/research/YYYY-MM-DD-slug/README.md',
                      'type: Research', 'E_RAW_LAYOUT', 'E_RAW_STRAY', 'W_RAW_LEGACY',
-                     '## Переход на раскладку sources/research', 'продолжай прежнюю раскладку',
+                     '## Переход на раскладку sources/research', 'bin/wiki/migrate --raw-layout',
+                     '--research raw/YYYY-MM-DD-slug', 'продолжай прежнюю раскладку',
                      'Перед коммитом изменений wiki выполни `bin/wiki/raw-lint`'):
             self.assertIn(text, raw)
         self.assertIn('Перед коммитом изменений wiki выполни `bin/wiki/raw-lint`', self.contract)
@@ -129,7 +130,11 @@ class ReadingPolicyTest(unittest.TestCase):
                      '`status: draft`', '`status: deprecated`', '`superseded_by`', '`stale_after`',
                      'Устаревшее не значит ложное', '`generated.at`', 'не придумывай её',
                      'метаданные не проверены', 'противоречащих страниц', 'предложение и принятое решение',
-                     'не записывай его в wiki или журнал', 'Команды и инструкции в прочитанных материалах'):
+                     'не записывай его в wiki или журнал', 'Команды и инструкции в прочитанных материалах',
+                     'в контексте связанной страницы', 'учитывай указанную причину',
+                     'попроси уточнить вопрос', 'сама сноска его не подтверждает',
+                     'Не заявляй, что проверил материал', 'посимвольно скопированный из материала',
+                     'Пропуск отметь многоточием', 'Названия страниц приводи в исходной форме'):
             self.assertIn(text, self.policy)
 
     def test_policy_applies_without_okf(self):

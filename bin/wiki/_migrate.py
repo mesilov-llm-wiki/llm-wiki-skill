@@ -590,20 +590,77 @@ def render_restore(git: dict | None, *, in_repository: bool) -> str:
     return f'Перед записью будет создан backup в {BACKUPS}/.'
 
 
+def layout_main(root: Path, args) -> int:
+    from _layout import apply_layout, plan_layout, render_layout
+
+    research = [Path(os.path.normpath(item)).as_posix().rstrip('/') for item in args.research]
+    plan = plan_layout(root, research)
+    result = {'mode': 'raw-layout', **plan.public(), 'written': False, 'backup': None, 'git': None}
+    lines = render_layout(root, plan)
+    in_repository = run_git(root, 'rev-parse', '--is-inside-work-tree') is not None
+    git = None
+    if in_repository and (run_git(root, 'rev-parse', '--short', 'HEAD') or '').strip():
+        status = run_git(root, 'status', '--porcelain', '--ignored', '--', 'raw', 'knowledge', 'index.md', 'log.md')
+        if status is not None and not status.strip():
+            git = {'branch': (run_git(root, 'symbolic-ref', '--quiet', '--short', 'HEAD') or '').strip() or None,
+                   'commit': (run_git(root, 'rev-parse', '--short', 'HEAD') or '').strip()}
+    if plan.empty and not plan.blockers:
+        lines = ['Изменений нет: raw уже в раскладке sources/research.'] + lines[1:]
+    elif args.write and plan.blockers:
+        lines.append('Запись отменена: сначала исправьте неисправимые места.')
+    elif args.write:
+        backup = apply_layout(root, plan, backup_needed=git is None)
+        result.update(written=True, backup=backup.relative_to(root).as_posix() if backup else None,
+                      git=None if backup else git)
+        kept = (f'Backup: {result["backup"]}' if backup
+                else f'Backup не создан: исходные версии — в git, коммит {git["commit"]}')
+        lines += [f'Перенесено единиц: {len(plan.moves)}, изменено файлов: {len(plan.edits)}. {kept}',
+                  'Проверка: bin/wiki/raw-lint, bin/wiki/lint --dry-run; в режиме OKF — bin/wiki/okf-lint '
+                  'и bin/wiki/meta-lint.']
+    else:
+        result['git'] = git
+        if git:
+            place = f'ветка {git["branch"]}' if git['branch'] else 'HEAD без ветки'
+            lines.append(f'Wiki под git ({place}, коммит {git["commit"]}): backup не создаётся, откат — '
+                         'средствами git. Ведите перенос в отдельной ветке.')
+        else:
+            lines.append('Перед записью будет создан backup изменяемых файлов в .wiki-kit-backups/ '
+                         + ('(часть raw/ или knowledge/ не закоммичена).' if in_repository else
+                            '(wiki не под git).'))
+        lines.append(f'Ничего не записано. Запись: {COMMAND} --raw-layout --write'
+                     + ''.join(f' --research {item}' for item in research) + '.')
+    lines.append(f'Итог: единиц к переносу {len(plan.moves)}, файлов к изменению {len(plan.edits)}, '
+                 f'неисправимых мест {len(plan.blockers)}, записано {"да" if result["written"] else "нет"}.')
+    print(json.dumps(result, ensure_ascii=False, indent=2) if args.json else '\n'.join(lines))
+    return 1 if plan.blockers else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description='Фаза 1 перевода wiki на OKF 0.3. Без --write только показывает план.')
     parser.add_argument('--project', type=Path, help='корень корпуса с raw/ и knowledge/')
     parser.add_argument('--raw', action='store_true', help='также frontmatter единиц raw (материал не меняется)')
     parser.add_argument('--write', action='store_true', help='записать изменения; backup делается, если исходные версии не хранит git')
+    parser.add_argument('--raw-layout', action='store_true',
+                        help='перенести единицы raw в raw/sources/ и raw/research/ и исправить ссылки на них '
+                             '(вместо перевода на OKF)')
+    parser.add_argument('--research', action='append', default=[], metavar='ЕДИНИЦА',
+                        help='с --raw-layout: единица прежней раскладки, например raw/2026-01-01-slug, '
+                             'которая переносится в raw/research/; можно повторять')
     parser.add_argument('--json', action='store_true')
     args = parser.parse_args()
+    if args.raw_layout and args.raw:
+        parser.error('--raw-layout и --raw выполняются отдельными запусками')
+    if args.research and not args.raw_layout:
+        parser.error('--research работает только с --raw-layout')
     try:
         try:
             import yaml  # noqa: F401
         except ImportError as error:
             raise WikiError('migrate требует PyYAML; установите bin/wiki/requirements.txt') from error
         root = discover_repository(args.project)
+        if args.raw_layout:
+            return layout_main(root, args)
         plan = plan_migration(root, include_raw=args.raw)
         result = {'okf_version': scan_okf_version(root), 'steps': [asdict(s) for s in plan.steps],
                   'blockers': [asdict(b) for b in plan.blockers], 'notes': plan.notes,
