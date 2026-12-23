@@ -105,6 +105,38 @@ class SkillRulesTest(unittest.TestCase):
         for text in ('raw/sources/YYYY-MM-DD-slug/', 'raw/research/YYYY-MM-DD-slug/', 'путь исследования'):
             self.assertIn(text, self.skills['wiki-research'])
 
+    def test_oral_source_rules(self):
+        raw = ' '.join(read(REFS / 'raw.md').split())
+        for text in ('день, когда материал передан в wiki', '### Устное сообщение и пересказ',
+                     'дословно скопируй сведения из сообщения пользователя', 'Поручение агенту',
+                     'вместе с его словами об источнике', 'по правилам имён страниц',
+                     'из вторых рук', 'Без режима OKF то же описание запиши в `source`'):
+            self.assertIn(text, raw)
+        self.assertIn('«Устное сообщение и пересказ»', self.skills['wiki-ingest'])
+
+    def test_weak_basis_inference_and_dates_rules(self):
+        contract = ' '.join(self.contract.split())
+        for text in ('Слабое основание', 'не делает утверждение гипотезой', 'назови слабость в самом утверждении',
+                     'Вывод из формулировки источника не выдавай за отдельный факт',
+                     'Дату вступления в силу, дату сообщения и дату правки wiki не смешивай',
+                     'объявлено задним числом', 'их срок неизвестен',
+                     'повтори там и короткую оговорку',
+                     'без чего значение нельзя применить', 'с известной границей периода'):
+            self.assertIn(text, contract)
+
+    def test_page_name_and_place_rules(self):
+        contract = ' '.join(self.contract.split())
+        for text in ('## Имена и место страниц', 'имеют приоритет', 'строчная латиница, цифры и дефисы',
+                     'в корень `knowledge/`', 'Каталог темы имеет смысл от трёх страниц',
+                     'на усмотрение агента'):
+            self.assertIn(text, contract)
+
+    def test_common_terms_in_glossary_rule(self):
+        glossary = ' '.join(read(REFS / 'glossary.md').split())
+        for text in ('Запись нужна, если верно хотя бы одно', 'Общий термин в обычном значении записи не требует',
+                     'слабое основание («устно, без записи»)'):
+            self.assertIn(text, glossary)
+
     def test_log_example_lives_in_rules(self):
         glossary = read(REFS / 'glossary.md')
         self.assertIn('```markdown\n## YYYY-MM-DD\n', glossary)
