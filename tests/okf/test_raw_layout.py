@@ -3,7 +3,7 @@ import json
 import sys
 import unittest
 
-from tests.okf.support import BIN, OKF_INDEX, CorpusTestCase, legacy_corpus, requires_yaml
+from tests.okf.support import BIN, OKF_INDEX, ROOT, CorpusTestCase, legacy_corpus, requires_yaml
 
 sys.path.insert(0, str(BIN))
 import _core  # noqa: E402
@@ -171,6 +171,18 @@ class RawLayoutLintTest(CorpusTestCase):
         self.assertEqual(self.codes(self.raw()[1]), [('E_RAW_YAML', unit)])
         (self.root / unit).unlink()
         self.assertEqual(self.codes(self.raw()[1]), [('E_RAW_ROOT', unit)])
+
+    def test_documented_oral_source_is_clean(self):
+        text = (ROOT / 'skills/wiki-query/references/raw.md').read_text(encoding='utf-8')
+        section = text.split('### Устное сообщение и пересказ\n', 1)[1]
+        example = section.split('```markdown\n', 1)[1].split('```', 1)[0]
+        self.write('index.md', OKF_INDEX)
+        self.new_layout()
+        self.write('raw/sources/2026-11-11-invoice-retention/README.md', example)
+        code, data = self.raw()
+        self.assertEqual((code, data['findings'], data['summary']['checked']), (0, [], 1), data)
+        okf = json.loads(self.cli('okf-lint', '--json').stdout)
+        self.assertEqual([f for f in okf['findings'] if 'invoice-retention' in (f['path'] or '')], [])
 
     def test_research_without_sources_needs_no_provenance(self):
         self.new_layout()
