@@ -52,8 +52,10 @@ SKILL.md в SKILL.source.md указаны в [manifest](utr-source/manifest.jso
 Необязательный эвристический линтер:
 
 ```bash
-python3 .agents/skills/wiki-query/references/utr-source/evals/utr_lint.py --type procedural --refs ваш-файл.md
+python3 -B .agents/skills/wiki-query/references/utr-source/evals/utr_lint.py --type procedural --refs ваш-файл.md
 ```
 
+Флаг `-B` обязателен: без него Python создаёт `__pycache__` внутри установленного
+навыка. Команды `utr_lint.py` из исходных материалов тоже запускай с `-B`.
 Для описания выбери `descriptive`. Инструмент не заменяет смысловую проверку,
 не подтверждает соответствие стандарту и не запускается из общего wiki lint.

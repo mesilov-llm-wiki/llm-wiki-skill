@@ -3,7 +3,7 @@ import json
 import sys
 import unittest
 
-from tests.okf.support import BIN, OKF_INDEX, CorpusTestCase, legacy_corpus, requires_yaml
+from tests.okf.support import BIN, OKF_INDEX, ROOT, CorpusTestCase, legacy_corpus, requires_yaml
 
 sys.path.insert(0, str(BIN))
 import _core  # noqa: E402
@@ -66,6 +66,37 @@ class RawLayoutLintTest(CorpusTestCase):
         self.assertEqual(data['layout'], {'scheme': 'legacy', 'nonconforming': [],
                                           'legacy_units': ['raw/2026-11-01-a', 'raw/2026-11-02-b']})
         self.assertEqual(data['summary']['checked'], 2)
+
+    def test_legacy_category_folders_are_reported_with_nested_units(self):
+        nested = 'raw/talks/infra/2026-10-05-gateway'
+        self.write('raw/2026-11-01-source/README.md', LEGACY_SOURCE)
+        self.write('raw/2026-11-20-study/README.md', LEGACY_SOURCE)
+        self.write(f'{nested}/README.md', LEGACY_SOURCE)
+        self.write(f'{nested}/2026-10-06-attachment/README.md', '# Вложение\n')
+        self.write('raw/drafts/notes.md', '# Черновик\n')
+        self.write('raw/loose.txt', 'x')
+        self.write('raw/.obsidian/app.json', '{}')
+        code, data = self.raw()
+        self.assertEqual(code, 1, data)
+        self.assertEqual(sorted(self.codes(data)),
+                         [('E_RAW_TREE', 'raw/drafts'), ('E_RAW_TREE', 'raw/talks'),
+                          ('W_RAW_LEGACY', 'raw'), ('W_RAW_UNSCANNED', 'raw/loose.txt')])
+        messages = {f['path']: f['message'] for f in data['findings']}
+        self.assertIn(nested, messages['raw/talks'])
+        self.assertIn('единиц внутри нет', messages['raw/drafts'])
+        self.assertIn('единиц: 3', messages['raw'])
+        plan = json.loads(self.cli('migrate', '--raw-layout', '--json').stdout)
+        self.assertEqual(data['layout']['legacy_units'], [move['from'] for move in plan['moves']])
+        self.assertEqual(data['checked'], ['raw/2026-11-01-source/README.md', 'raw/2026-11-20-study/README.md'])
+
+    def test_legacy_symlink_in_category_folder_is_not_followed(self):
+        self.write('raw/2026-11-01-a/README.md', LEGACY_SOURCE)
+        (self.root / 'raw/talks').mkdir()
+        (self.root / 'raw/talks/2026-11-02-link').symlink_to(self.root / 'raw/2026-11-01-a')
+        code, data = self.raw()
+        self.assertEqual(code, 1, data)
+        self.assertIn(('E_RAW_PATH', 'raw/talks/2026-11-02-link'), self.codes(data))
+        self.assertEqual(data['layout']['legacy_units'], ['raw/2026-11-01-a'])
 
     def test_new_layout_clean(self):
         self.new_layout()
@@ -140,6 +171,18 @@ class RawLayoutLintTest(CorpusTestCase):
         self.assertEqual(self.codes(self.raw()[1]), [('E_RAW_YAML', unit)])
         (self.root / unit).unlink()
         self.assertEqual(self.codes(self.raw()[1]), [('E_RAW_ROOT', unit)])
+
+    def test_documented_oral_source_is_clean(self):
+        text = (ROOT / 'skills/wiki-query/references/raw.md').read_text(encoding='utf-8')
+        section = text.split('### Устное сообщение и пересказ\n', 1)[1]
+        example = section.split('```markdown\n', 1)[1].split('```', 1)[0]
+        self.write('index.md', OKF_INDEX)
+        self.new_layout()
+        self.write('raw/sources/2026-11-11-invoice-retention/README.md', example)
+        code, data = self.raw()
+        self.assertEqual((code, data['findings'], data['summary']['checked']), (0, [], 1), data)
+        okf = json.loads(self.cli('okf-lint', '--json').stdout)
+        self.assertEqual([f for f in okf['findings'] if 'invoice-retention' in (f['path'] or '')], [])
 
     def test_research_without_sources_needs_no_provenance(self):
         self.new_layout()

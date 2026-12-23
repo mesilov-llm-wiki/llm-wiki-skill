@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from _core import (RAW_KINDS, RAW_SERVICE_FILES, WikiError, discover_repository, raw_new_layout,
-                   raw_unit_name, raw_unit_prefix, relative_path)
+                   raw_unit_name, raw_unit_prefix, relative_path, walk_legacy_raw)
 from _frontmatter import scan_okf_version, yaml_loader
 
 RETRIEVED, LEGACY_RETRIEVED = 'x-llmwiki-retrieved', 'retrieved'
@@ -110,17 +110,24 @@ def main():
                 else:
                     outside(entry, entry.is_dir())
         else:
-            for entry in sorted(raw.iterdir()):
-                if entry.name in {'README.md', 'index.md'}:
-                    continue
-                if entry.is_symlink():
+            categories = {}  # Папка верхнего уровня вне раскладки -> единицы внутри неё.
+            for sort, entry in walk_legacy_raw(raw):
+                top = raw / entry.relative_to(raw).parts[0]
+                if sort == 'unit':
+                    legacy_units.append(relative_path(entry, root))
+                    if entry == top:
+                        units.append(entry / 'README.md')
+                    else:
+                        categories[top].append(legacy_units[-1])
+                elif sort == 'folder':
+                    categories.setdefault(top, [])
+                elif sort == 'symlink':
                     finding('E_RAW_PATH', entry, 'Symlink не проверяется')
-                elif entry.is_dir():
-                    units.append(entry / 'README.md')
-                else:
+                elif entry == top:
                     finding('W_RAW_UNSCANNED', entry, 'Файл вне единицы источника; не проверен', 'warning')
-            legacy_units = [relative_path(path.parent, root) for path in units
-                            if raw_unit_name(path.parent.name)]
+            for folder, nested in categories.items():
+                finding('E_RAW_TREE', folder, 'Папка вне раскладки raw/YYYY-MM-DD-slug/; '
+                        + (f'вложенные единицы не проверены: {", ".join(nested)}' if nested else 'единиц внутри нет'))
             finding('W_RAW_LEGACY', raw,
                     f'Прежняя раскладка raw/: нет raw/sources/ и raw/research/ (единиц: {len(legacy_units)}); '
                     f'новые единицы — {NEW_UNIT}; {MOVE_HINT}', 'warning')

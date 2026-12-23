@@ -3,6 +3,8 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -524,6 +526,36 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn('simulated write failure', error)
         self.assertEqual(snapshot(self.root), before)
+
+    def test_documented_utr_lint_command_leaves_no_cache_in_skills(self):
+        writing = (self.root / '.agents/skills/wiki-query/references/writing.md').read_text(encoding='utf-8')
+        commands = [line for line in writing.splitlines() if line.startswith('python3 ') and 'utr_lint.py' in line]
+        self.assertEqual(len(commands), 1, commands)
+        page = self.root / 'ваш-файл.md'
+        page.write_text('# Проверка\n\nОткройте файл.\n', encoding='utf-8')
+        environment = {name: value for name, value in os.environ.items()
+                       if name not in ('PYTHONDONTWRITEBYTECODE', 'PYTHONPYCACHEPREFIX')}
+        run = subprocess.run([sys.executable, *shlex.split(commands[0])[1:]], cwd=self.root,
+                             capture_output=True, text=True, env=environment)
+        self.assertIn(run.returncode, (0, 1), run.stderr)
+        self.assertNotIn('Traceback', run.stderr)
+        self.assertGreater(json.loads(run.stdout)['words'], 0)
+        self.assertEqual(list(self.root.rglob('__pycache__')), [])
+
+    def test_update_tolerates_python_cache_inside_installed_skill(self):
+        evals = self.root / '.agents/skills/wiki-query/references/utr-source/evals'
+        cache = evals / '__pycache__/md_blocks.cpython-310.pyc'
+        cache.parent.mkdir()
+        cache.write_bytes(b'stale')
+        code, _, error = self.run_update('--check')
+        self.assertEqual(code, 1, error)
+        code, _, error = self.run_update('--yes')
+        self.assertEqual(code, 0, error)
+        manifest = json.loads(self.manifest.read_text())
+        self.assertEqual(manifest['commit'], NEW)
+        self.assertFalse([name for name in manifest['files'] if '__pycache__' in name])
+        self.assertIn('Upstream change.', (self.root / RESOURCE).read_text(encoding='utf-8'))
+        self.assertEqual(cache.read_bytes(), b'stale')  # Чужой файл: updater его не удаляет.
 
     def test_installed_entrypoint_help_is_read_only_without_source_checkout(self):
         before = snapshot(self.root)
