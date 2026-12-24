@@ -1,7 +1,9 @@
-"""Move raw units to the raw/sources/ and raw/research/ layout (issue #68).
+"""Move raw units to the raw/sources/ and raw/research/ layout (issues #68, #86).
 
 A plan by default; with write, the units are renamed, links and path fields
 that point into them are rewritten and emptied category folders are removed.
+Units come from raw/ itself, from category folders and from topic folders
+inside raw/sources/ and raw/research/; the latter stay in their section.
 Every step is undone if one fails. Links are rewritten as text, keeping their
 form: absolute /raw/... stays absolute, relative stays relative. Attachments
 inside units are material and are never edited.
@@ -79,9 +81,9 @@ class Planner:
         self.raw = root / 'raw'
         self.research = set(research)
         self.plan = LayoutPlan(okf=scan_okf_version(root) is not None)
-        self.units: list[Path] = []          # legacy units, in walk order
+        self.units: list[Path] = []          # units outside the layout, in walk order
         self.current: list[Path] = []        # units already in raw/sources/ or raw/research/
-        self.folders: list[Path] = []        # category folders visited, deepest last
+        self.folders: list[Path] = []        # category and topic folders visited, deepest last
         self.strays: list[str] = []
         self.moves: dict[Path, Path] = {}
 
@@ -111,12 +113,14 @@ class Planner:
         known = {rel(self.root, unit) for unit in self.units}
         unknown = sorted(self.research - known)
         if unknown:
-            raise WikiError('--research: не единица прежней раскладки: ' + ', '.join(unknown))
+            raise WikiError('--research: не единица вне раскладки sources/research: ' + ', '.join(unknown))
         taken = {kind: {item.name for item in (self.raw / kind).iterdir()} if (self.raw / kind).is_dir() else set()
                  for kind in RAW_KINDS}
         for unit in self.units:
             name = rel(self.root, unit)
-            kind = 'research' if name in self.research else 'sources'
+            section = unit.relative_to(self.raw).parts[0]
+            # A unit in a topic folder of raw/research/ is a study already; --research names the others.
+            kind = 'research' if name in self.research or section == 'research' else 'sources'
             target = unit.name
             if target in taken[kind]:
                 topic = unit.parent.name if unit.parent != self.raw else None
@@ -131,7 +135,7 @@ class Planner:
             self.plan.moves.append({'from': name, 'to': rel(self.root, self.moves[unit])})
 
     def removable(self) -> None:
-        """Category folders that hold nothing but moved units and other such folders."""
+        """Category and topic folders that hold nothing but moved units and other such folders."""
         gone = set(self.moves)
         for folder in reversed(self.folders):
             if all(entry in gone for entry in folder.iterdir()):
@@ -145,9 +149,13 @@ class Planner:
     # ---- rewriting ----------------------------------------------------------
 
     def mapped(self, path: Path) -> Path:
-        for old, new in self.moves.items():
-            if path == old or old in path.parents:
+        # By ancestors, not by moves: a corpus has hundreds of units and thousands of links.
+        for old in (path, *path.parents):
+            new = self.moves.get(old)
+            if new is not None:
                 return new / path.relative_to(old)
+            if old == self.raw:
+                break
         return path
 
     def documents(self) -> list[Path]:
@@ -157,12 +165,12 @@ class Planner:
         if knowledge.is_dir():
             files.extend(path for path in knowledge.rglob('*.md')
                          if not any(part.startswith('.') for part in path.relative_to(self.root).parts))
-        units = self.units + self.current
+        units = set(self.units + self.current)
         for path in self.raw.rglob('*.md'):
             parts = path.relative_to(self.root).parts
             if any(part.startswith('.') for part in parts):
                 continue
-            owner = next((unit for unit in units if unit in path.parents), None)
+            owner = next((parent for parent in path.parents if parent in units), None)
             if owner is None or path == owner / 'README.md':
                 files.append(path)
         return sorted(set(files))
@@ -317,7 +325,12 @@ class Planner:
                 self.plan.contents[name] = (kind_readme(kind, self.plan.okf).encode('utf-8'), 0o644)
         self.edits()
         self.attachments()
-        studies = [move['to'] for move in self.plan.moves if move['to'].startswith('raw/research/')]
+        if any(unit.parent != self.raw for unit in self.moves):
+            self.plan.notes.append('единицы внутри папок проверки раньше не считали единицами raw: после '
+                                   'переноса raw-lint проверит их README, а meta-lint — ссылки страниц на них; '
+                                   'возможны новые находки')
+        studies = [move['to'] for move in self.plan.moves
+                   if move['to'].startswith('raw/research/') and not move['from'].startswith('raw/research/')]
         if studies:
             self.plan.notes.append(
                 'проверьте frontmatter исследований: '

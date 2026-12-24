@@ -133,7 +133,16 @@ class RawLayoutLintTest(CorpusTestCase):
         nonconforming = ['raw/notes.txt', 'raw/research/draft', 'raw/sources/loose.pdf',
                          'raw/sources/talks', 'raw/topic']
         self.assertEqual(sorted(data['layout']['nonconforming']), nonconforming)
-        self.assertEqual(data['layout']['legacy_units'], ['raw/2026-11-01-old'])
+        # Единицы внутри папок входят в legacy_units: их переносит migrate --raw-layout (issue #86).
+        self.assertEqual(data['layout']['legacy_units'],
+                         ['raw/2026-11-01-old', 'raw/sources/talks/2026-12-01-c', 'raw/topic/2026-12-01-b'])
+        plan = json.loads(self.cli('migrate', '--raw-layout', '--json').stdout)
+        self.assertEqual(data['layout']['legacy_units'], sorted(move['from'] for move in plan['moves']))
+        messages = {f['path']: f['message'] for f in data['findings'] if f['code'] == 'E_RAW_LAYOUT'}
+        self.assertIn('вложенные единицы не проверены: raw/sources/talks/2026-12-01-c; план переноса: '
+                      'bin/wiki/migrate --raw-layout', messages['raw/sources/talks'])
+        self.assertNotIn('вложенные', messages['raw/research/draft'])
+        self.assertEqual(data['checked'], ['raw/2026-11-01-old/README.md', 'raw/sources/2026-12-01-a/README.md'])
         found = {(f['code'], f['path'], f['severity']) for f in data['findings']}
         self.assertTrue({('E_RAW_STRAY', 'raw/notes.txt', 'error'), ('E_RAW_STRAY', 'raw/sources/loose.pdf', 'error'),
                          ('E_RAW_LAYOUT', 'raw/topic', 'error'), ('E_RAW_LAYOUT', 'raw/sources/talks', 'error'),
