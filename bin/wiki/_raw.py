@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import unquote
 
 from _core import (RAW_KINDS, RAW_SERVICE_FILES, WikiError, discover_repository, raw_new_layout,
-                   raw_unit_name, raw_unit_prefix, relative_path, walk_legacy_raw)
+                   raw_unit_name, raw_unit_prefix, relative_path, walk_legacy_raw, walk_raw_folder)
 from _frontmatter import scan_okf_version, yaml_loader
 
 RETRIEVED, LEGACY_RETRIEVED = 'x-llmwiki-retrieved', 'retrieved'
@@ -78,7 +78,15 @@ def main():
         def outside(path, folder):
             nonconforming.append(relative_path(path, root))
             if folder:
-                finding('E_RAW_LAYOUT', path, f'Папка вне конвенции; ожидается {NEW_UNIT}')
+                nested = []  # Те же единицы, что переносит migrate --raw-layout.
+                for sort, entry in walk_raw_folder(path):
+                    if sort == 'unit':
+                        nested.append(relative_path(entry, root))
+                    elif sort == 'symlink':
+                        finding('E_RAW_PATH', entry, 'Symlink не проверяется')
+                legacy_units.extend(nested)
+                finding('E_RAW_LAYOUT', path, f'Папка вне конвенции; ожидается {NEW_UNIT}'
+                        + (f'; вложенные единицы не проверены: {", ".join(nested)}; {MOVE_HINT}' if nested else ''))
             else:
                 finding('E_RAW_STRAY', path, f'Файл вне единицы; положите его в папку {NEW_UNIT}')
 
