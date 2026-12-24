@@ -1,4 +1,4 @@
-"""bin/wiki/migrate --raw-layout: перенос единиц raw в raw/sources/ и raw/research/ (issue #68)."""
+"""bin/wiki/migrate --raw-layout: перенос единиц raw в raw/sources/ и raw/research/ (issues #68, #86)."""
 import json
 import subprocess
 import sys
@@ -188,3 +188,208 @@ class MigrateLayoutTest(CorpusTestCase):
         code, data, _ = self.migrate()
         self.assertEqual(code, 1)
         self.assertEqual([b['code'] for b in data['blockers']], ['L_SYMLINK'])
+
+
+VENDOR = 'raw/sources/pricing/2026-10-01-vendor-page'
+PRICES = 'raw/sources/pricing/vendors/2026-10-03-price-list'
+STUDY = 'raw/research/market/2026-10-02-competitors'
+PAGE = '''---
+type: Page
+description: Цены.
+sources:
+  - id: v
+    resource: /raw/sources/pricing/2026-10-01-vendor-page/README.md
+  - id: f
+    resource: /raw/sources/2026-09-01-flat/README.md
+  - resource: ../raw/research/market/2026-10-02-competitors/README.md
+  - resource: "../raw/sources/pricing/vendors/2026-10-03-price-list/README.md"
+---
+# Цены
+
+Факт.[^v] [Сравнение](../raw/research/market/2026-10-02-competitors/compare.csv) и
+[прайс](../raw/sources/pricing/vendors/2026-10-03-price-list/README.md).[^f]
+
+[^v]: Страница поставщика.
+[^f]: Прежний источник.
+'''
+EXPECTED_PAGE = (PAGE.replace('/raw/sources/pricing/2026-10-01-', '/raw/sources/2026-10-01-')
+                 .replace('../raw/research/market/', '../raw/research/')
+                 .replace('../raw/sources/pricing/vendors/', '../raw/sources/'))
+
+
+@requires_yaml
+class MigrateTopicFoldersTest(CorpusTestCase):
+    """Папки тем внутри raw/sources/ и raw/research/: дерево llm-wiki4pdlc-skill 0.1.0 (issue #86)."""
+
+    def setUp(self):
+        super().setUp()
+        (self.root / '.git').rmdir()
+        self.write('index.md', OKF_INDEX)
+        self.write('knowledge/index.md', '# Wiki\n\n- [Цены](pricing.md)\n')
+        self.write('knowledge/pricing.md', PAGE)
+        self.write('raw/README.md', '# Первичные материалы\n')
+        for kind in ('sources', 'research'):
+            self.write(f'raw/{kind}/README.md', _layout.kind_readme(kind, True))
+        self.write('raw/sources/2026-09-01-flat/README.md', SOURCE.format(date='2026-09-01') +
+                   '\n[Поставщик](../pricing/2026-10-01-vendor-page/README.md)\n')
+        self.write(f'{VENDOR}/README.md', SOURCE.format(date='2026-10-01') +
+                   '\n[Прайс](../vendors/2026-10-03-price-list/README.md), [цены](../../../../knowledge/pricing.md)\n')
+        self.write(f'{VENDOR}/page.html', '<html></html>')
+        self.write(f'{PRICES}/README.md', SOURCE.format(date='2026-10-03'))
+        self.write(f'{STUDY}/README.md', '---\ntype: Research\nsources:\n'
+                                         '  - resource: ../../../sources/pricing/2026-10-01-vendor-page/README.md\n'
+                                         '---\n# Конкуренты\n\n[Сравнение](compare.csv)\n')
+        self.write(f'{STUDY}/compare.csv', 'a,b\n')
+
+    def migrate(self, *args):
+        result = self.cli('migrate', '--raw-layout', '--json', *args)
+        return result.returncode, json.loads(result.stdout or '{}'), result
+
+    def raw_lint(self):
+        return json.loads(self.cli('raw-lint', '--json').stdout)
+
+    def test_plan_names_units_of_both_sections_and_writes_nothing(self):
+        before = snapshot(self.root)
+        code, data, _ = self.migrate()
+        self.assertEqual(code, 0, data)
+        self.assertEqual(data['moves'], [
+            {'from': STUDY, 'to': 'raw/research/2026-10-02-competitors'},
+            {'from': VENDOR, 'to': 'raw/sources/2026-10-01-vendor-page'},
+            {'from': PRICES, 'to': 'raw/sources/2026-10-03-price-list'}])
+        self.assertEqual(data['creates'], [])
+        self.assertEqual({e['path']: e['links'] for e in data['edits']},
+                         {'knowledge/pricing.md': 5, 'raw/research/2026-10-02-competitors/README.md': 1,
+                          'raw/sources/2026-09-01-flat/README.md': 1,
+                          'raw/sources/2026-10-01-vendor-page/README.md': 2})
+        self.assertEqual(data['removes'], ['raw/sources/pricing/vendors', 'raw/sources/pricing',
+                                           'raw/research/market'])
+        notes = ' '.join(data['notes'])
+        self.assertIn('раньше не считали единицами raw', notes)
+        self.assertNotIn('frontmatter исследований', notes)  # Раздел единицы не менялся.
+        self.assertEqual(snapshot(self.root), before)
+        lint = self.raw_lint()
+        self.assertEqual(lint['layout']['legacy_units'], sorted(move['from'] for move in data['moves']))
+        messages = {f['path']: f['message'] for f in lint['findings'] if f['code'] == 'E_RAW_LAYOUT'}
+        self.assertEqual(sorted(messages), ['raw/research/market', 'raw/sources/pricing'])
+        self.assertIn(f'{VENDOR}, {PRICES}; план переноса: bin/wiki/migrate --raw-layout',
+                      messages['raw/sources/pricing'])
+        text = self.cli('migrate', '--raw-layout').stdout
+        self.assertIn(f'перенести {STUDY} → raw/research/2026-10-02-competitors', text)
+        self.assertIn('Ничего не записано. Запись: bin/wiki/migrate --raw-layout --write.', text)
+
+    def test_write_lifts_units_and_rewrites_links(self):
+        code, data, _ = self.migrate('--write')
+        self.assertEqual(code, 0, data)
+        self.assertTrue(data['written'])
+        self.assertEqual((self.root / 'knowledge/pricing.md').read_text(encoding='utf-8'), EXPECTED_PAGE)
+        self.assertIn('[Прайс](../2026-10-03-price-list/README.md), [цены](../../../knowledge/pricing.md)',
+                      (self.root / 'raw/sources/2026-10-01-vendor-page/README.md').read_text(encoding='utf-8'))
+        self.assertIn('[Поставщик](../2026-10-01-vendor-page/README.md)',
+                      (self.root / 'raw/sources/2026-09-01-flat/README.md').read_text(encoding='utf-8'))
+        self.assertIn('  - resource: ../../sources/2026-10-01-vendor-page/README.md\n',
+                      (self.root / 'raw/research/2026-10-02-competitors/README.md').read_text(encoding='utf-8'))
+        self.assertTrue((self.root / 'raw/sources/2026-10-01-vendor-page/page.html').is_file())
+        self.assertTrue((self.root / 'raw/research/2026-10-02-competitors/compare.csv').is_file())
+        self.assertFalse((self.root / 'raw/sources/pricing').exists())
+        self.assertFalse((self.root / 'raw/research/market').exists())
+        lint = self.raw_lint()
+        self.assertEqual(lint['findings'], [])
+        self.assertEqual(lint['summary']['checked'], 4)
+        self.assertEqual(lint['layout'], {'scheme': 'sources-research', 'nonconforming': [], 'legacy_units': []})
+        links = json.loads(self.cli('lint', '--json').stdout)
+        self.assertEqual([f for f in links['findings'] if f['code'].startswith('E_LINK')], [])
+        meta = self.cli('meta-lint', '--json', '--kind', 'sources', '--kind', 'footnote', '--kind', 'evidence')
+        self.assertEqual(json.loads(meta.stdout)['findings'], [])
+        code, again, _ = self.migrate()
+        self.assertEqual((code, again['moves'], again['edits'], again['removes']), (0, [], [], []))
+        self.assertIn('Изменений нет', self.cli('migrate', '--raw-layout').stdout)
+
+    def test_corpus_already_in_layout_has_no_changes(self):
+        for name in (VENDOR, PRICES, STUDY):
+            (self.root / name).rename(self.root / Path(name).parts[0] / Path(name).parts[1] / Path(name).name)
+        for name in ('raw/sources/pricing/vendors', 'raw/sources/pricing', 'raw/research/market'):
+            (self.root / name).rmdir()
+        before = snapshot(self.root)
+        code, data, _ = self.migrate('--write')
+        self.assertEqual(code, 0, data)
+        self.assertEqual({key: data[key] for key in ('moves', 'creates', 'edits', 'removes', 'blockers', 'notes')},
+                         {'moves': [], 'creates': [], 'edits': [], 'removes': [], 'blockers': [], 'notes': []})
+        self.assertFalse(data['written'])
+        self.assertEqual(snapshot(self.root), before)
+        self.assertIn('Изменений нет', self.cli('migrate', '--raw-layout').stdout)
+
+    def test_same_name_in_two_topics_gets_topic_then_blocks(self):
+        self.write('raw/sources/legal/2026-10-01-vendor-page/README.md', SOURCE.format(date='2026-10-01'))
+        self.write('raw/sources/misc/2026-09-01-flat/README.md', SOURCE.format(date='2026-09-01'))
+        code, data, _ = self.migrate()
+        self.assertEqual(code, 0, data)
+        targets = {move['from']: move['to'] for move in data['moves']}
+        self.assertEqual(targets['raw/sources/legal/2026-10-01-vendor-page'], 'raw/sources/2026-10-01-vendor-page')
+        self.assertEqual(targets[VENDOR], 'raw/sources/2026-10-01-vendor-page-pricing')
+        self.assertEqual(targets['raw/sources/misc/2026-09-01-flat'], 'raw/sources/2026-09-01-flat-misc')
+        self.assertEqual(len(set(targets.values())), len(targets))
+        self.write('raw/sources/2026-09-01-flat-misc/README.md', SOURCE.format(date='2026-09-01'))
+        before = snapshot(self.root)
+        code, data, _ = self.migrate('--write')
+        self.assertEqual(code, 1, data)
+        self.assertEqual([(b['code'], b['path']) for b in data['blockers']],
+                         [('L_NAME_CONFLICT', 'raw/sources/misc/2026-09-01-flat')])
+        self.assertFalse(data['written'])
+        self.assertEqual(snapshot(self.root), before)
+
+    def test_same_name_in_both_sections_is_not_a_conflict(self):
+        self.write('raw/research/market/2026-10-01-vendor-page/README.md', '---\ntype: Research\n---\n# R\n')
+        code, data, _ = self.migrate()
+        self.assertEqual(code, 0, data)
+        targets = {move['from']: move['to'] for move in data['moves']}
+        self.assertEqual(targets['raw/research/market/2026-10-01-vendor-page'], 'raw/research/2026-10-01-vendor-page')
+        self.assertEqual(targets[VENDOR], 'raw/sources/2026-10-01-vendor-page')
+
+    def test_topic_folder_with_other_files_stays(self):
+        self.write('raw/sources/pricing/README.md', '# Цены\n\n[Поставщик](2026-10-01-vendor-page/README.md)\n')
+        self.write('raw/research/market/.gitkeep', '')
+        code, data, _ = self.migrate('--write')
+        self.assertEqual(code, 0, data)
+        self.assertEqual(data['removes'], ['raw/sources/pricing/vendors'])
+        note = next(note for note in data['notes'] if 'останется вне раскладки' in note)
+        for name in ('raw/sources/pricing', 'raw/sources/pricing/README.md', 'raw/research/market'):
+            self.assertIn(name, note)
+        self.assertEqual((self.root / 'raw/sources/pricing/README.md').read_text(encoding='utf-8'),
+                         '# Цены\n\n[Поставщик](../2026-10-01-vendor-page/README.md)\n')
+        lint = self.raw_lint()
+        found = {(f['code'], f['path']): f['message'] for f in lint['findings']}
+        self.assertEqual(sorted(found), [('E_RAW_LAYOUT', 'raw/research/market'),
+                                         ('E_RAW_LAYOUT', 'raw/sources/pricing')])
+        self.assertNotIn('migrate --raw-layout', found[('E_RAW_LAYOUT', 'raw/sources/pricing')])
+        self.assertEqual(lint['layout']['legacy_units'], [])
+
+    def test_research_flag_and_units_of_other_layouts(self):
+        self.write('raw/2026-08-01-old/README.md', SOURCE.format(date='2026-08-01'))
+        self.write('raw/interviews/2026-08-02-cto/README.md', SOURCE.format(date='2026-08-02'))
+        code, data, _ = self.migrate('--research', PRICES, '--research', 'raw/2026-08-01-old')
+        self.assertEqual(code, 0, data)
+        self.assertEqual({move['from']: move['to'] for move in data['moves']}, {
+            'raw/2026-08-01-old': 'raw/research/2026-08-01-old',
+            'raw/interviews/2026-08-02-cto': 'raw/sources/2026-08-02-cto',
+            STUDY: 'raw/research/2026-10-02-competitors',
+            VENDOR: 'raw/sources/2026-10-01-vendor-page',
+            PRICES: 'raw/research/2026-10-03-price-list'})
+        studies = next(note for note in data['notes'] if 'frontmatter исследований' in note)
+        self.assertIn('raw/research/2026-08-01-old', studies)
+        self.assertIn('raw/research/2026-10-03-price-list', studies)
+        self.assertNotIn('2026-10-02-competitors', studies)
+        self.assertEqual(self.raw_lint()['layout']['legacy_units'], sorted(move['from'] for move in data['moves']))
+        result = self.cli('migrate', '--raw-layout', '--research', 'raw/sources/2026-09-01-flat')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('--research', result.stderr)
+
+    def test_symlink_in_topic_folder_blocks(self):
+        (self.root / 'raw/sources/pricing/2026-10-04-link').symlink_to(self.root / VENDOR)
+        before = snapshot(self.root)
+        code, data, _ = self.migrate('--write')
+        self.assertEqual(code, 1, data)
+        self.assertEqual([(b['code'], b['path']) for b in data['blockers']],
+                         [('L_SYMLINK', 'raw/sources/pricing/2026-10-04-link')])
+        self.assertEqual(snapshot(self.root), before)
+        self.assertIn(('E_RAW_PATH', 'raw/sources/pricing/2026-10-04-link'),
+                      [(f['code'], f['path']) for f in self.raw_lint()['findings']])

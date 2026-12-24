@@ -642,11 +642,12 @@ def main() -> int:
     parser.add_argument('--raw', action='store_true', help='также frontmatter единиц raw (материал не меняется)')
     parser.add_argument('--write', action='store_true', help='записать изменения; backup делается, если исходные версии не хранит git')
     parser.add_argument('--raw-layout', action='store_true',
-                        help='перенести единицы raw в raw/sources/ и raw/research/ и исправить ссылки на них '
-                             '(вместо перевода на OKF)')
+                        help='перенести единицы raw в raw/sources/ и raw/research/, в том числе из папок тем '
+                             'внутри этих разделов, и исправить ссылки на них (вместо перевода на OKF)')
     parser.add_argument('--research', action='append', default=[], metavar='ЕДИНИЦА',
-                        help='с --raw-layout: единица прежней раскладки, например raw/2026-01-01-slug, '
-                             'которая переносится в raw/research/; можно повторять')
+                        help='с --raw-layout: единица вне раскладки, например raw/2026-01-01-slug, '
+                             'которая переносится в raw/research/; можно повторять. Единицы из папок '
+                             'внутри raw/research/ остаются в этом разделе без флага')
     parser.add_argument('--json', action='store_true')
     args = parser.parse_args()
     if args.raw_layout and args.raw:
