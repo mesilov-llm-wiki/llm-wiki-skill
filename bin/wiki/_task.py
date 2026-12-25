@@ -72,7 +72,7 @@ def worktrees(root: Path, config: Config) -> list[dict]:
         ahead = git('rev-list', '--count', f'{base_ref(config)}..{head}', cwd=root, check=False).stdout.strip()
         rows.append({
             'slug': path.name, 'path': str(path), 'branch': branch, 'head': head, 'start': start or None,
-            'dirty': bool(git('status', '--porcelain', cwd=path).stdout) if path.is_dir() else None,
+            'dirty': bool(git('status', '--porcelain', '--untracked-files=normal', cwd=path).stdout) if path.is_dir() else None,
             'ahead': int(ahead) if ahead else None})
     return rows
 
@@ -102,6 +102,74 @@ def add_requests(root: Path, rows: list[dict]) -> None:
                     row['mr'] = found
     except _forge.ForgeUnavailable as error:
         print(f'Предупреждение: состояние MR получено не полностью: {error}', file=sys.stderr)
+
+
+def refuse_unsaved(path: Path) -> None:
+    """`git worktree remove` silently deletes ignored files, so they are reported too."""
+    ignored = []
+    entries = git('status', '--porcelain', '--untracked-files=all', '--ignored=matching', '-z', cwd=path).stdout
+    for entry in entries.split('\0'):
+        if not entry:
+            continue
+        if not entry.startswith('!! '):
+            raise TaskError('есть незакоммиченные правки или новые файлы')
+        name = entry[3:]
+        parts = name.rstrip('/').split('/')
+        if not ('__pycache__' in parts or parts[0] in LOCAL_EXCLUDES or
+                parts[-1] == '.DS_Store' or parts[-1].endswith('.pyc')):
+            ignored.append(name)
+    if ignored:
+        raise TaskError('удаление сотрёт файлы, которые игнорирует Git: ' + ', '.join(ignored) +
+                        '; перенесите или удалите их сами')
+
+
+def confirm_merged(root: Path, config: Config, row: dict, empty: bool) -> str:
+    """Why the branch may be deleted; TaskError when that is not proven."""
+    head, ref = row['head'], base_ref(config)
+    if head == row['start']:
+        if empty:
+            return 'в ветке нет своих коммитов'
+        raise TaskError('в ветке нет своих коммитов, задача могла только начаться; '
+                        'для своей пустой задачи добавьте --empty')
+    contained = git('merge-base', '--is-ancestor', head, ref, cwd=root, check=False).returncode == 0
+    try:
+        for item in _forge.requests_for(root, row['branch']):
+            if item.state == 'merged' and item.base == config.base_branch and (item.head == head or contained):
+                return f'MR {item.number} слит'
+        unavailable = None
+    except _forge.ForgeUnavailable as error:
+        unavailable = str(error)
+    if not contained:
+        raise TaskError(f'слияние в {config.base_branch} не подтверждено' +
+                        (f': {unavailable}' if unavailable else ''))
+    if empty:
+        return 'все коммиты ветки уже в базе'
+    # A branch that only pulled the base sits on its first-parent line; a merged one does not.
+    mainline = head in git('rev-list', '--first-parent', ref, cwd=root).stdout.split()
+    if unavailable and row['start'] and not mainline:
+        return f'коммиты ветки уже в базе, MR не проверен: {unavailable}'
+    raise TaskError('слитый MR не найден, хотя коммиты ветки уже в базе; для своей задачи добавьте --empty' +
+                    (f' ({unavailable})' if unavailable else ''))
+
+
+def finish(root: Path, config: Config, slug: str, *, empty: bool, cwd: Path) -> None:
+    row = next((item for item in worktrees(root, config) if item['slug'] == slug), None)
+    if row is None:
+        raise TaskError(f'worktree {config.worktree_dir}/{slug} не найден')
+    if row['branch'] is None:
+        raise TaskError('detached HEAD: коммиты могут не принадлежать ни одной ветке')
+    if not row['branch'].startswith(config.branch_prefix):
+        raise TaskError(f"ветка {row['branch']} не начинается с {config.branch_prefix}: это не задача этого навыка")
+    path = Path(row['path'])
+    if cwd.resolve().is_relative_to(path):
+        raise TaskError(f'текущий каталог внутри удаляемого worktree; перейдите в {root}')
+    if path.is_dir():
+        refuse_unsaved(path)
+    fetch(root, config.base_branch)
+    reason = confirm_merged(root, config, row, empty)
+    git('worktree', 'remove', str(path), cwd=root)
+    git('branch', '-D', row['branch'], cwd=root)
+    print(f"{slug}: удалены worktree и ветка {row['branch']} ({reason})")
 
 
 def print_worktrees(rows: list[dict], config: Config, as_json: bool) -> None:
@@ -137,6 +205,9 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument('slug', help='имя задачи: строчная латиница, цифры, дефисы')
     listing = commands.add_parser('list', help='показать worktree и их состояние')
     listing.add_argument('--json', action='store_true')
+    done = commands.add_parser('finish', help='удалить worktree и ветку после подтверждённого слияния')
+    done.add_argument('slug', nargs='+')
+    done.add_argument('--empty', action='store_true', help='разрешить удалить ветку без своих коммитов')
     return parser
 
 
@@ -159,6 +230,15 @@ def main(argv: list[str] | None = None) -> int:
             rows = worktrees(root, config)
             add_requests(root, rows)
             print_worktrees(rows, config, args.json)
+        elif args.command == 'finish':
+            code = 0
+            for slug in args.slug:
+                try:
+                    finish(root, config, slug, empty=args.empty, cwd=Path.cwd())
+                except TaskError as error:
+                    print(f'{slug}: не удалён: {error}', file=sys.stderr)
+                    code = 1
+            return code
         return 0
     except TaskError as error:
         print(f'Ошибка: {error}', file=sys.stderr)
