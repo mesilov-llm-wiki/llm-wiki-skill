@@ -11,6 +11,7 @@
 | [wiki-update](skills/wiki-update/SKILL.md) | 修订和重组已有页面 |
 | [wiki-lint](skills/wiki-lint/SKILL.md) | 检查 wiki 的结构和内容 |
 | [wiki-research](skills/wiki-research/SKILL.md) | 针对问题查找来源，并连同答案一起保存 |
+| [wiki-maintainer](skills/wiki-maintainer/SKILL.md) | 通过 worktree、MR 和 CI 将修改送入主分支，并在完成后清理 |
 
 技能、参考材料、`docs/` 中的文档、更新日志以及 CLI 的输出信息均为俄语。只有本 README 提供译文。
 
@@ -55,6 +56,49 @@ bin/wiki/lint --dry-run
 ```
 
 CLI 检查本地链接和 wiki 结构。以下情况会给出警告：缺少必需页面 `knowledge/GLOSSARY.md` 或 `knowledge/log.md`；术语表中有重复或空的 H2 条目（`W_GLOSSARY_DUPLICATE`、`W_GLOSSARY_EMPTY`）；日志标题不符合格式，即不是日期、日期重复、较新的日期不在上方（`W_LOG_HEADING`、`W_LOG_DUPLICATE`、`W_LOG_ORDER`）。`knowledge/` 内的 `index.md` 和 `log.md` 中出现 frontmatter 属于错误（`E_INDEX_FRONTMATTER`、`E_LOG_FRONTMATTER`）：OKF 格式在这些文件中禁止 frontmatter，只允许根目录的 `index.md` 使用。要检查来源的格式，请先安装 `bin/wiki/requirements.txt` 中的依赖，再使用 `bin/wiki/raw-lint`。内容检查由 `wiki-lint` 技能负责。
+
+## 交付修改
+
+`wiki-maintainer` 技能负责把修改送入主分支：创建 worktree，运行检查，在 GitLab 上创建 MR 或在 GitHub 上创建 PR，等待 CI，在获得许可时合并，最后删除 worktree。项目设置保存在仓库根目录的 `wiki-maintainer.json` 中：
+
+```json
+{
+  "schema_version": 1,
+  "merge": "ask",
+  "changelog": "CHANGELOG.md"
+}
+```
+
+| 设置 | 普通修改 | 合并 |
+| --- | --- | --- |
+| 没有该文件 | 保留在本地；按要求创建 MR | 按要求 |
+| `"merge": "ask"` | 直到创建 MR | 智能体先询问 |
+| `"merge": "auto"` | 直到合并 | 检查通过且 CI 为绿色之后 |
+
+该文件合并到 remote 的默认分支后才生效：任务分支不能修改自己的规则。安装程序和 updater 不会创建或修改它。
+
+| 字段 | 未设置时 |
+| --- | --- |
+| `base_branch` | remote 的默认分支 |
+| `worktree_dir` | `.worktree` |
+| `branch_prefix` | `wiki/` |
+| `merge`：`ask` 或 `auto` | `ask` |
+| `merge_method`：`merge`、`squash` 或 `rebase` | 托管平台唯一允许的方式，否则为 `merge` |
+| `ci`：`required` 或 `none` | 存在 GitHub Actions 或 `.gitlab-ci.yml` 时为 `required` |
+| `checks`：命令列表 | `lint`，适用时还包括 `raw-lint` 和 `okf-lint` |
+| `changelog`：路径或 `null` | 存在时为 `CHANGELOG.md` |
+| `after_merge`：命令列表 | 空；`{mr}` 会替换为 MR 编号 |
+
+每条命令是一个参数列表，例如 `["bin/notify-log", "{mr}"]`，不经过 shell。`after_merge` 中的命令必须可以安全地重复运行。
+
+```bash
+bin/wiki/task config
+bin/wiki/task list
+```
+
+`config` 检查设置，`list` 显示任务的 worktree 及其 MR。`bin/wiki/task finish <任务>` 只在确认合并后才删除 worktree 和本地分支。如果存在未提交的修改，或存在被 Git 忽略的文件（例如 `.env.local`），该命令会拒绝执行。
+
+如果希望智能体回答问题时也使用最新的 wiki，请在项目的 `AGENTS.md` 中加入：“回答 wiki 问题前先拉取主分支；使用 `wiki-maintainer` 技能交付修改”。
 
 ## OKF 模式
 

@@ -24,7 +24,8 @@ untracked и ignored файлы; в коммит включай только с�
 worktree. Не редактируй основной checkout. Перед созданием worktree проверь,
 что его каталог игнорируется Git.
 
-- `skills/wiki-{query,ingest,update,lint,research}/` — пять устанавливаемых навыков.
+- `skills/wiki-{query,ingest,update,lint,research,maintainer}/` — шесть устанавливаемых
+  навыков. `wiki-maintainer` ведёт правки в wiki проектов, этот навык — сам набор.
 - `skills/wiki-query/references/` — общий контракт, формат raw, обвязка
   SimpleEn-RU и неизменяемые upstream-материалы `utr-source/` с лицензией и
   manifest. Правь обвязку отдельно от upstream.
