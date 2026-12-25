@@ -57,11 +57,22 @@ class TaskRepo:
         self.git('push', '--quiet', 'origin', 'main')
         return head
 
+    def advance_remote(self, name: str) -> str:
+        """Push a commit to main from another clone; the project does not know it yet."""
+        other = self.folder / 'other'
+        if not other.exists():
+            self.git('clone', '--quiet', str(self.remote), str(other), cwd=self.folder)
+        self.git('pull', '--quiet', cwd=other)
+        head = self.commit({name: name + '\n'}, cwd=other)
+        self.git('push', '--quiet', cwd=other)
+        return head
+
     def write_config(self, data: dict) -> str:
         return self.publish({'wiki-maintainer.json': json.dumps(data)})
 
-    def run(self, *args, cwd=None):
+    def run(self, *args, cwd=None, env=None):
         return subprocess.run([sys.executable, str(BIN / 'task'), *args], cwd=cwd or self.root,
+                              env={**os.environ, **(env or {})},
                               capture_output=True, text=True, encoding='utf-8')
 
 
