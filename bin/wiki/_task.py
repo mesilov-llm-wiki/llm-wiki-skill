@@ -5,9 +5,11 @@ import argparse
 import json
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 
+import _forge
 from _task_config import REMOTE, Config, TaskError, fetch, git, load_config, primary_root
 
 SLUG_RE = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
@@ -82,6 +84,26 @@ def refresh_base(root: Path, config: Config) -> None:
         print(f'Предупреждение: база не обновлена: {error}', file=sys.stderr)
 
 
+def add_requests(root: Path, rows: list[dict]) -> None:
+    """Add the latest merge request of each branch; None when there is none or no answer."""
+    def latest(row):
+        found = _forge.requests_for(root, row['branch'])
+        return asdict(max(found, key=lambda item: item.number)) if found else None
+
+    for row in rows:
+        row['mr'] = None
+    named = [row for row in rows if row['branch']]
+    try:
+        if named:
+            # The first call shows whether the client works before asking about the rest.
+            named[0]['mr'] = latest(named[0])
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                for row, found in zip(named[1:], pool.map(latest, named[1:])):
+                    row['mr'] = found
+    except _forge.ForgeUnavailable as error:
+        print(f'Предупреждение: состояние MR получено не полностью: {error}', file=sys.stderr)
+
+
 def print_worktrees(rows: list[dict], config: Config, as_json: bool) -> None:
     if as_json:
         print(json.dumps(rows, ensure_ascii=False, indent=2))
@@ -91,7 +113,8 @@ def print_worktrees(rows: list[dict], config: Config, as_json: bool) -> None:
     for row in rows:
         state = {None: 'каталог отсутствует', True: 'есть незакоммиченные правки', False: 'чисто'}[row['dirty']]
         print(f"{row['slug']}  {row['branch'] or 'detached HEAD'}  {state}; коммитов вне базы: "
-              f"{'?' if row['ahead'] is None else row['ahead']}")
+              f"{'?' if row['ahead'] is None else row['ahead']}; "
+              + (f"MR {row['mr']['number']} {row['mr']['state']} {row['mr']['url']}" if row['mr'] else 'MR: нет или не проверен'))
 
 
 def print_config(config: Config, as_json: bool) -> None:
@@ -133,7 +156,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f'Ветка: {config.branch_prefix}{args.slug} от {REMOTE}/{config.base_branch}')
         elif args.command == 'list':
             refresh_base(root, config)
-            print_worktrees(worktrees(root, config), config, args.json)
+            rows = worktrees(root, config)
+            add_requests(root, rows)
+            print_worktrees(rows, config, args.json)
         return 0
     except TaskError as error:
         print(f'Ошибка: {error}', file=sys.stderr)
