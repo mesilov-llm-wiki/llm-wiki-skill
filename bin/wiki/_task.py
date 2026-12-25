@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
@@ -172,6 +174,60 @@ def finish(root: Path, config: Config, slug: str, *, empty: bool, cwd: Path) -> 
     print(f"{slug}: удалены worktree и ветка {row['branch']} ({reason})")
 
 
+def resolve_command(argv: tuple[str, ...], cwd: Path) -> list[str]:
+    """Project scripts by path; Python ones through this interpreter, as Windows has no shebang."""
+    if '/' not in argv[0]:
+        return list(argv)
+    path = cwd / argv[0]
+    try:
+        with path.open('rb') as stream:
+            first = stream.readline(200)
+    except OSError:
+        first = b''
+    python = first.startswith(b'#!') and b'python' in first
+    return [*([sys.executable] if python else []), str(path), *argv[1:]]
+
+
+def run_commands(commands: tuple[tuple[str, ...], ...], cwd: Path) -> None:
+    for argv in commands:
+        shown = ' '.join(argv)
+        print(f'Запуск: {shown}', flush=True)
+        try:
+            code = subprocess.run(resolve_command(argv, cwd), cwd=cwd, stdin=subprocess.DEVNULL,
+                                  env={'PYTHONIOENCODING': 'utf-8', **os.environ}, check=False).returncode
+        except (OSError, ValueError) as error:
+            raise TaskError(f'не удалось запустить {shown}: {error}') from error
+        if code:
+            raise TaskError(f'{shown}: код {code}')
+
+
+def check(config: Config, cwd: Path) -> None:
+    root = Path(git('rev-parse', '--show-toplevel', cwd=cwd).stdout.strip()).resolve()
+    run_commands(config.checks, root)
+    base = git('merge-base', base_ref(config), 'HEAD', cwd=root).stdout.strip()
+    result = git('diff', '--check', base, cwd=root, check=False)
+    if result.returncode:
+        raise TaskError(f'git diff --check:\n{result.stdout.strip() or result.stderr.strip()}')
+
+
+def after_merge(root: Path, config: Config, number: int) -> None:
+    if not config.after_merge:
+        print('После слияния нет команд.')
+        return
+    try:
+        item = _forge.request(root, number)
+    except _forge.ForgeUnavailable as error:
+        raise TaskError(f'состояние MR {number} не получено: {error}') from error
+    if item.state != 'merged' or item.base != config.base_branch:
+        raise TaskError(f'MR {number} не слит в {config.base_branch}: состояние {item.state}, база {item.base}')
+    fetch(root, config.base_branch)
+    head = git('rev-parse', 'HEAD', cwd=root).stdout.strip()
+    if head != git('rev-parse', base_ref(config), cwd=root).stdout.strip():
+        raise TaskError(f'основной checkout не совпадает с {REMOTE}/{config.base_branch}; сначала обнови его: {root}')
+    run_commands(tuple(tuple(part.replace('{mr}', str(number)) for part in argv)
+                       for argv in config.after_merge), root)
+
+
 def print_worktrees(rows: list[dict], config: Config, as_json: bool) -> None:
     if as_json:
         print(json.dumps(rows, ensure_ascii=False, indent=2))
@@ -205,6 +261,9 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument('slug', help='имя задачи: строчная латиница, цифры, дефисы')
     listing = commands.add_parser('list', help='показать worktree и их состояние')
     listing.add_argument('--json', action='store_true')
+    commands.add_parser('check', help='запустить проверки проекта в текущем worktree')
+    hook = commands.add_parser('after-merge', help='запустить команды проекта для слитого MR')
+    hook.add_argument('mr', type=int)
     done = commands.add_parser('finish', help='удалить worktree и ветку после подтверждённого слияния')
     done.add_argument('slug', nargs='+')
     done.add_argument('--empty', action='store_true', help='разрешить удалить ветку без своих коммитов')
@@ -230,6 +289,12 @@ def main(argv: list[str] | None = None) -> int:
             rows = worktrees(root, config)
             add_requests(root, rows)
             print_worktrees(rows, config, args.json)
+        elif args.command == 'check':
+            refresh_base(root, config)
+            check(config, Path.cwd())
+            print('Проверки прошли.')
+        elif args.command == 'after-merge':
+            after_merge(root, config, args.mr)
         elif args.command == 'finish':
             code = 0
             for slug in args.slug:
