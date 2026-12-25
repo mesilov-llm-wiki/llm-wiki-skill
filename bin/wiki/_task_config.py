@@ -17,6 +17,7 @@ CHOICES = {
     'merge': ('ask', 'auto'),
     'merge_method': ('merge', 'squash', 'rebase'),
     'ci': ('required', 'none'),
+    'forge': ('github', 'gitlab'),
 }
 REF_RE = re.compile(r'[A-Za-z0-9_][A-Za-z0-9._/-]*')
 
@@ -40,6 +41,7 @@ class Config:
     checks: tuple[tuple[str, ...], ...] = (('bin/wiki/lint', '--dry-run'),)
     changelog: str | None = None
     after_merge: tuple[tuple[str, ...], ...] = ()
+    forge: str | None = None
     configured: bool = False
 
 

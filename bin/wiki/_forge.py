@@ -51,11 +51,17 @@ def run(args: list[str], cwd: Path) -> str:
     return result.stdout
 
 
-def tool(root: Path) -> str:
+CLIENTS = {'github': 'gh', 'gitlab': 'glab'}
+
+
+def tool(root: Path, forge: str | None) -> str:
+    if forge:
+        return CLIENTS[forge]
     url = git('remote', 'get-url', REMOTE, cwd=root).stdout.strip()
     name = client(url)
     if name is None:
-        raise ForgeUnavailable('хостинг remote не распознан: поддерживаются GitHub и GitLab')
+        raise ForgeUnavailable('хостинг remote не распознан: поддерживаются GitHub и GitLab; '
+                               'для своего сервера задайте forge в wiki-maintainer.json')
     return name
 
 
@@ -76,8 +82,8 @@ def parse(name: str, data: object) -> MergeRequest:
         raise ForgeUnavailable(f'{name}: неожиданный ответ') from error
 
 
-def requests_for(root: Path, branch: str) -> list[MergeRequest]:
-    name = tool(root)
+def requests_for(root: Path, branch: str, forge: str | None = None) -> list[MergeRequest]:
+    name = tool(root, forge)
     args = (['pr', 'list', '--head', branch, '--state', 'all', '--json', GH_FIELDS] if name == 'gh' else
             ['mr', 'list', '--source-branch', branch, '--all', '--output', 'json'])
     data = answer(name, args, root)
@@ -86,8 +92,8 @@ def requests_for(root: Path, branch: str) -> list[MergeRequest]:
     return [parse(name, item) for item in data]
 
 
-def request(root: Path, number: int) -> MergeRequest:
-    name = tool(root)
+def request(root: Path, number: int, forge: str | None = None) -> MergeRequest:
+    name = tool(root, forge)
     args = (['pr', 'view', str(number), '--json', GH_FIELDS] if name == 'gh' else
             ['mr', 'view', str(number), '--output', 'json'])
     return parse(name, answer(name, args, root))

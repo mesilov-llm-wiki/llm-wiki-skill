@@ -110,6 +110,11 @@ class FinishTest(TaskTestCase):
         self.repo.commit({'later.md': 'not merged\n'}, cwd=self.path)
         self.assert_refused(self.merged(head=first), 'не подтверждено')
 
+    def test_refusal_names_merged_request_with_other_head(self):
+        head = self.work()
+        self.assert_refused(self.merged(head='b' * 40), 'MR 7 слит с head ' + 'b' * 12)
+        self.assert_refused(self.merged(head='b' * 40), head[:12])
+
     def test_refuses_unmerged_states_and_other_base(self):
         self.work()
         self.assert_refused([], 'не подтверждено')

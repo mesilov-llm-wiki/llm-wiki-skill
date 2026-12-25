@@ -86,6 +86,7 @@ CLI 检查本地链接和 wiki 结构。以下情况会给出警告：缺少必�
 | `merge_method`：`merge`、`squash` 或 `rebase` | 托管平台唯一允许的方式，否则为 `merge` |
 | `ci`：`required` 或 `none` | 存在 GitHub Actions 或 `.gitlab-ci.yml` 时为 `required` |
 | `checks`：命令列表 | `lint`，适用时还包括 `raw-lint` 和 `okf-lint` |
+| `forge`：`github` 或 `gitlab` | 根据 remote 主机名判断；自建服务器名称中不含 `github` 或 `gitlab` 时需要设置 |
 | `changelog`：路径或 `null` | 存在时为 `CHANGELOG.md` |
 | `after_merge`：命令列表 | 空；`{mr}` 会替换为 MR 编号 |
 

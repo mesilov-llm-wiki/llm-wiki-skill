@@ -71,6 +71,7 @@
 | `branch_prefix` | `wiki/` |
 | `merge`: `ask` или `auto` | `ask`: спросить о слиянии открытого MR |
 | `merge_method`: `merge`, `squash`, `rebase` | единственный разрешённый на хостинге способ, иначе `merge` |
+| `forge`: `github`, `gitlab` | по имени хоста remote; нужно для своего сервера с другим именем |
 | `ci`: `required` или `none` | `required`, если в репозитории есть конфигурация CI |
 | `checks` | `bin/wiki/lint --dry-run` и применимые к wiki проверки набора |
 | `changelog`: путь или `null` | `CHANGELOG.md`, если он есть |

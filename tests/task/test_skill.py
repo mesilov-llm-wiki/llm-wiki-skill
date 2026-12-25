@@ -21,6 +21,10 @@ class MaintainerSkillTest(unittest.TestCase):
                      '--match-head-commit', '--sha', '--auto-merge=false', 'Влито в'):
             self.assertIn(text, self.skill)
 
+    def test_skill_covers_fresh_base_moved_edits_and_rebase(self):
+        for text in ('git fetch origin', 'Правка уже сделана в основном checkout', '--force-with-lease'):
+            self.assertIn(text, self.skill)
+
     def test_skill_is_short(self):
         self.assertLessEqual(len(self.skill.splitlines()), 110)
 

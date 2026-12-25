@@ -86,6 +86,7 @@ The file takes effect once it is merged into the default branch on the remote: a
 | `merge_method`: `merge`, `squash` or `rebase` | the only method the hosting allows, otherwise `merge` |
 | `ci`: `required` or `none` | `required` when there is GitHub Actions or `.gitlab-ci.yml` |
 | `checks`: a list of commands | `lint`, plus `raw-lint` and `okf-lint` where they apply |
+| `forge`: `github` or `gitlab` | from the remote host name; set it for your own server without `github` or `gitlab` in the name |
 | `changelog`: a path or `null` | `CHANGELOG.md` if it exists |
 | `after_merge`: a list of commands | empty; `{mr}` is replaced with the MR number |
 

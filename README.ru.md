@@ -84,6 +84,7 @@ CLI проверяет локальные ссылки и структуру wik
 | `merge_method`: `merge`, `squash` или `rebase` | единственный разрешённый на хостинге способ, иначе `merge` |
 | `ci`: `required` или `none` | `required`, если есть GitHub Actions или `.gitlab-ci.yml` |
 | `checks`: список команд | `lint`, а также `raw-lint` и `okf-lint`, если они применимы |
+| `forge`: `github` или `gitlab` | по имени хоста remote; задайте для своего сервера без `github` или `gitlab` в имени |
 | `changelog`: путь или `null` | `CHANGELOG.md`, если он есть |
 | `after_merge`: список команд | пусто; `{mr}` заменяется номером MR |
 

@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -86,10 +87,10 @@ def refresh_base(root: Path, config: Config) -> None:
         print(f'Предупреждение: база не обновлена: {error}', file=sys.stderr)
 
 
-def add_requests(root: Path, rows: list[dict]) -> None:
+def add_requests(root: Path, config: Config, rows: list[dict]) -> None:
     """Add the latest merge request of each branch; None when there is none or no answer."""
     def latest(row):
-        found = _forge.requests_for(root, row['branch'])
+        found = _forge.requests_for(root, row['branch'], config.forge)
         return asdict(max(found, key=lambda item: item.number)) if found else None
 
     for row in rows:
@@ -134,16 +135,21 @@ def confirm_merged(root: Path, config: Config, row: dict, empty: bool) -> str:
         raise TaskError('в ветке нет своих коммитов, задача могла только начаться; '
                         'для своей пустой задачи добавьте --empty')
     contained = git('merge-base', '--is-ancestor', head, ref, cwd=root, check=False).returncode == 0
+    other = ''
     try:
-        for item in _forge.requests_for(root, row['branch']):
-            if item.state == 'merged' and item.base == config.base_branch and (item.head == head or contained):
+        for item in _forge.requests_for(root, row['branch'], config.forge):
+            if item.state != 'merged' or item.base != config.base_branch:
+                continue
+            if item.head == head or contained:
                 return f'MR {item.number} слит'
+            other = (f'; MR {item.number} слит с head {item.head[:12]}, а в worktree {head[:12]}: '
+                     'сверьте коммиты, ветку могли дополнить или перебазировать')
         unavailable = None
     except _forge.ForgeUnavailable as error:
         unavailable = str(error)
     if not contained:
         raise TaskError(f'слияние в {config.base_branch} не подтверждено' +
-                        (f': {unavailable}' if unavailable else ''))
+                        (f': {unavailable}' if unavailable else other))
     if empty:
         return 'все коммиты ветки уже в базе'
     # A branch that only pulled the base sits on its first-parent line; a merged one does not.
@@ -177,7 +183,7 @@ def finish(root: Path, config: Config, slug: str, *, empty: bool, cwd: Path) -> 
 def resolve_command(argv: tuple[str, ...], cwd: Path) -> list[str]:
     """Project scripts by path; Python ones through this interpreter, as Windows has no shebang."""
     if '/' not in argv[0]:
-        return list(argv)
+        return [shutil.which(argv[0]) or argv[0], *argv[1:]]
     path = cwd / argv[0]
     try:
         with path.open('rb') as stream:
@@ -215,7 +221,7 @@ def after_merge(root: Path, config: Config, number: int) -> None:
         print('После слияния нет команд.')
         return
     try:
-        item = _forge.request(root, number)
+        item = _forge.request(root, number, config.forge)
     except _forge.ForgeUnavailable as error:
         raise TaskError(f'состояние MR {number} не получено: {error}') from error
     if item.state != 'merged' or item.base != config.base_branch:
@@ -287,7 +293,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == 'list':
             refresh_base(root, config)
             rows = worktrees(root, config)
-            add_requests(root, rows)
+            add_requests(root, config, rows)
             print_worktrees(rows, config, args.json)
         elif args.command == 'check':
             refresh_base(root, config)

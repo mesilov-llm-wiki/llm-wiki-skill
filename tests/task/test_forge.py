@@ -56,6 +56,29 @@ class RequestsTest(TaskTestCase):
         self.assertEqual(found, [MergeRequest(7, 'merged', 'a' * 40, 'main', GLAB['web_url'])])
         self.assertIn('--all', run.call_args.args[0])
 
+    def test_forge_setting_covers_hosts_without_known_name(self):
+        self.use('git@git.example.org:group/sub/b.git')
+        for forge, name, answer in (('gitlab', 'glab', GLAB), ('github', 'gh', GH)):
+            with self.subTest(forge=forge), patch('_forge.run', return_value=json.dumps([answer])) as run:
+                self.assertEqual(_forge.requests_for(self.repo.root, 'wiki/x', forge)[0].number, 7)
+                self.assertEqual(run.call_args.args[0][0], name)
+        with patch('_forge.run', return_value=json.dumps(GLAB)):
+            self.assertEqual(_forge.request(self.repo.root, 7, 'gitlab').number, 7)
+        with self.assertRaisesRegex(ForgeUnavailable, 'forge'):
+            _forge.requests_for(self.repo.root, 'wiki/x')
+
+    def test_commands_pass_forge_setting(self):
+        self.use(str(self.repo.remote))
+        self.repo.write_config({'schema_version': 1, 'forge': 'gitlab'})
+        self.assertEqual(self.repo.run('create', 'one').returncode, 0)
+        with patch('_forge.run', return_value=json.dumps([GLAB])) as run, \
+             redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            config = _task.load_config(self.repo.root)
+            rows = _task.worktrees(self.repo.root, config)
+            _task.add_requests(self.repo.root, config, rows)
+        self.assertEqual(rows[0]['mr']['number'], 7)
+        self.assertEqual(run.call_args.args[0][0], 'glab')
+
     def test_single_request_and_open_states(self):
         self.use('git@gitlab.example.com:a/b.git')
         for state, expected in {'opened': 'open', 'locked': 'open', 'closed': 'closed'}.items():

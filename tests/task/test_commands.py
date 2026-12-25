@@ -137,4 +137,10 @@ class CommandsTest(TaskTestCase):
     def test_python_scripts_use_current_interpreter(self):
         self.assertEqual(_task.resolve_command(('bin/record', 'x'), self.repo.root),
                          [sys.executable, str(self.repo.root / 'bin/record'), 'x'])
-        self.assertEqual(_task.resolve_command(('make', 'test'), self.repo.root), ['make', 'test'])
+
+    def test_programs_are_found_with_their_extension(self):
+        # Without this, Windows cannot start npm.cmd by the name npm.
+        with patch('_task.shutil.which', return_value='C:/node/npm.cmd'):
+            self.assertEqual(_task.resolve_command(('npm', 'test'), self.repo.root), ['C:/node/npm.cmd', 'test'])
+        with patch('_task.shutil.which', return_value=None):
+            self.assertEqual(_task.resolve_command(('npm', 'test'), self.repo.root), ['npm', 'test'])
