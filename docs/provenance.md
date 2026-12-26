@@ -28,8 +28,8 @@
 В 0.3.0 это решение пересмотрено: в режиме OKF единица raw получает
 `type: Source` и `sources[].resource`, а дата получения остаётся ключом
 расширения (раздел 8.3 [проекта](superpowers/specs/2026-11-22-okf-support-design.md)).
-По SPEC §4.1 этот ключ называется `x-llmwiki-retrieved`, прежний `retrieved`
-читается и переводится `migrate --raw` (issue #49).
+По SPEC §4.1 этот ключ называется `x-mslvllmwiki-retrieved`. Прежние `retrieved`
+и `x-llmwiki-retrieved` не читаются, их переводит `migrate --raw` (issues #49, #94).
 Минимальная форма с `source` по-прежнему принимается. Updater получил
 безопасное неинтерактивное подтверждение `--yes` и защиту локальных удалений.
 `bin/wiki/doctor` и `doctor.cmd` написаны заново, а не перенесены из forge

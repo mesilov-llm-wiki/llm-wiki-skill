@@ -2,8 +2,34 @@
 
 ## Unreleased
 
+### Несовместимые изменения
+
+- Собственные ключи набора называются `x-mslvllmwiki-<имя>` вместо
+  `x-llmwiki-<имя>` ([issue #94](https://github.com/mesilov-llm-wiki/llm-wiki-skill/issues/94)).
+  Дата получения источника — `x-mslvllmwiki-retrieved`. Прежние
+  `x-llmwiki-retrieved` и `retrieved` больше не читаются: `raw-lint` даёт
+  ошибку `E_RAW_OLD_KEY` в обоих режимах, предупреждения `W_RAW_X_PREFIX` нет.
+- `id` в новых записях `verified` — email из `git config user.email`, а не имя
+  из `git config user.name`. Прежние записи действуют и не переписываются.
+
+  **Действия по обновлению.** Запустите `bin/wiki/update`, посмотрите план
+  `bin/wiki/migrate --raw` и запишите его: `bin/wiki/migrate --raw --write`.
+  Обновление и миграцию вливайте одним PR, иначе `raw-lint` в CI упадёт.
+  Мигратор переводит оба прежних ключа и имя ключа в `raw/README.md`
+  и `raw/sources/README.md`. Если даты в прежнем и новом ключах разные,
+  запись останавливается с `M_RAW_RETRIEVED`. Wiki без режима OKF эта команда
+  заодно переведёт на OKF; если это не нужно, переименуйте ключ вручную.
+
 ### Крупные изменения
 
+- [Владельцы знаний](docs/owners.md): `x-mslvllmwiki-owners` в корневом
+  `index.md` назначает владельцев базы и разделов, `x-mslvllmwiki-owner` —
+  владельца статьи. Действует самое точное правило
+  ([issue #94](https://github.com/mesilov-llm-wiki/llm-wiki-skill/issues/94)).
+  Wiki без владельцев работает как раньше.
+- Команда `bin/wiki/owners` показывает карту владельцев и статьи, которые ждут
+  проверки: `--owner`, `--pending`, `--json`. Неверный владелец или путь
+  раздела, которого нет, — ошибка с кодом выхода 1.
 - Добавлен шестой навык `wiki-maintainer`
   ([issue #91](https://github.com/mesilov-llm-wiki/llm-wiki-skill/issues/91)).
   Он доводит правку wiki до основной ветки: worktree, проверки, MR или PR, CI,

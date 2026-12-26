@@ -108,6 +108,7 @@ Wiki может вестись в формате [Open Knowledge Format](https:/
 | `bin/wiki/okf-lint` | Проверяет формат OKF валидатором апстрима |
 | `bin/wiki/okf-scan [страницы]` | Показывает ярлык надёжности, доверие, статус и свежесть страниц |
 | `bin/wiki/meta-lint [страницы]` | Перечисляет страницы с пробелами в метаданных |
+| `bin/wiki/owners` | Показывает карту [владельцев знаний](docs/owners.md) и статьи, которые ждут их проверки |
 | `bin/wiki/migrate` | Показывает план перевода существующей wiki; пишет только с `--write` |
 
 `migrate --write` — единственная команда CLI, кроме `update`, которая пишет в корпус. Перед записью она делает backup; если wiki под git и файлы плана закоммичены, backup не нужен — исходные версии хранит git. Этим командам нужен PyYAML из `bin/wiki/requirements.txt`; `lint` работает без него. Пока в корневом `index.md` нет `okf_version`, `okf-lint` проверяет только зарезервированные файлы и предупреждает `W125`. Порядок перевода, проверка и откат — в [руководстве по миграции](docs/migration-0.3.0.md); пошаговый порядок для агента — в [отдельном файле](docs/migration-0.3.0-agent.md). [Формат источников](skills/wiki-query/references/raw.md) · [Раскладка raw и CI](docs/raw-layout.md) · [Глоссарий и журнал](skills/wiki-query/references/glossary.md) · [Правила работы с wiki](skills/wiki-query/references/contract.md) · [Политика чтения wiki](skills/wiki-query/references/reading-policy.md)
