@@ -16,7 +16,7 @@ class SkillRulesTest(unittest.TestCase):
         self.contract = read(REFS / 'contract.md')
         self.skills = {name: read(SKILLS / name / 'SKILL.md')
                        for name in ('wiki-query', 'wiki-ingest', 'wiki-update', 'wiki-lint',
-                                    'wiki-research')}
+                                    'wiki-research', 'wiki-maintainer')}
 
     def test_contract_defines_okf_mode_and_profile(self):
         for text in ('## Режим OKF', 'okf_version', '`type`', '`description`', '`sources`',

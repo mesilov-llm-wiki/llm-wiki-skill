@@ -8,7 +8,7 @@ import stat
 import subprocess
 from pathlib import Path, PurePosixPath
 
-SKILLS = ('wiki-query', 'wiki-ingest', 'wiki-update', 'wiki-lint', 'wiki-research')
+SKILLS = ('wiki-query', 'wiki-ingest', 'wiki-update', 'wiki-lint', 'wiki-research', 'wiki-maintainer')
 MANIFEST = 'skill-version.json'
 REPOSITORY = 'mesilov/llm-wiki-skill'
 
@@ -62,7 +62,7 @@ def required_resources():
         '_core.py', 'lint', 'status', 'find-orphans', 'affected',
         '_kit.py', '_update.py', 'update', '_raw.py', 'raw-lint', 'requirements.txt',
         '_frontmatter.py', '_okf.py', '_layout.py', 'okf-lint', 'okf-scan', '_meta.py', 'meta-lint', '_owners.py', 'owners', '_migrate.py', 'migrate',
-        'doctor', 'doctor.cmd'))
+        'doctor', 'doctor.cmd', 'task', '_task.py', '_task_config.py', '_forge.py'))
     required.extend(Path('bin/wiki/okf-source') / name for name in (
         'skills/okf-generate/scripts/validate.py', 'skills/okf-consume/scripts/scan.py',
         'LICENSE', 'manifest.json'))

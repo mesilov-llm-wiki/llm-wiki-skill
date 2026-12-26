@@ -220,19 +220,32 @@ class UpdateTest(unittest.TestCase):
         self.manifest.write_text(json.dumps(data))
 
     def test_skill_unknown_to_previous_updater_is_installed_with_alias(self):
-        self.drop_skill('wiki-research')
-        code, output, error = self.run_update('--check', '--json')
-        self.assertEqual(code, 1, error)
-        self.assertTrue(json.loads(output)['update_available'])
+        for name in ('wiki-research', 'wiki-maintainer'):
+            with self.subTest(name=name):
+                self.drop_skill(name)
+                code, output, error = self.run_update('--check', '--json')
+                self.assertEqual(code, 1, error)
+                self.assertTrue(json.loads(output)['update_available'])
+                code, _, error = self.run_update('--yes')
+                self.assertEqual(code, 0, error)
+                self.assertTrue((self.root / '.agents/skills' / name / 'SKILL.md').is_file())
+                alias = self.root / '.claude/skills' / name
+                self.assertTrue(alias.is_symlink())
+                self.assertEqual(alias.resolve(), (self.root / '.agents/skills' / name).resolve())
+                self.assertIn(f'.agents/skills/{name}/SKILL.md',
+                              json.loads(self.manifest.read_text())['files'])
+                self.assertEqual(self.run_update('--check')[0], 0)
+
+    def test_foreign_maintainer_stops_update(self):
+        self.drop_skill('wiki-maintainer')
+        own = self.root / '.agents/skills/wiki-maintainer/SKILL.md'
+        own.parent.mkdir(parents=True)
+        own.write_text('own project skill')
+        before = snapshot(self.root)
         code, _, error = self.run_update('--yes')
-        self.assertEqual(code, 0, error)
-        self.assertTrue((self.root / '.agents/skills/wiki-research/SKILL.md').is_file())
-        alias = self.root / '.claude/skills/wiki-research'
-        self.assertTrue(alias.is_symlink())
-        self.assertEqual(alias.resolve(), (self.root / '.agents/skills/wiki-research').resolve())
-        self.assertIn('.agents/skills/wiki-research/SKILL.md',
-                      json.loads(self.manifest.read_text())['files'])
-        self.assertEqual(self.run_update('--check')[0], 0)
+        self.assertEqual(code, 2, error)
+        self.assertIn('Конфликт', error)
+        self.assertEqual(snapshot(self.root), before)
 
     def test_update_adds_no_claude_alias_to_project_without_them(self):
         shutil.rmtree(self.root / '.claude')

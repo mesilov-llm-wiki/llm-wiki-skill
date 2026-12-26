@@ -1,0 +1,4 @@
+interface:
+  display_name: "Wiki Maintainer"
+  short_description: "Доводит правку wiki до слияния и убирает за собой"
+  default_prompt: "Используй $wiki-maintainer, чтобы довести правку wiki до основной ветки через worktree, MR и CI и убрать за собой."
