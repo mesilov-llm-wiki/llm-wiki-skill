@@ -124,7 +124,7 @@ class OkfLintTest(CorpusTestCase):
     def test_raw_attachments_are_material(self):
         okf_corpus(self.root)
         self.write('raw/2026-11-01-a/README.md', '---\ntype: Source\nsources:\n  - resource: "https://example.org"\n'
-                                                 'x-llmwiki-retrieved: "2026-11-01"\n---\n# A\n')
+                                                 'x-mslvllmwiki-retrieved: "2026-11-01"\n---\n# A\n')
         self.write('raw/2026-11-01-a/bundle/index.md', '---\nokf_version: "0.3"\n---\n# Чужой bundle\n')
         self.write('raw/2026-11-01-a/log.md', '# Чужой журнал\n\n## Version 1.0\n')
         self.write('raw/2026-11-01-a/notes.md', b'# \xff\n')
@@ -152,7 +152,7 @@ class OkfLintTest(CorpusTestCase):
         blocks = re.findall(r'```markdown\n(.*?)```', (ROOT / 'skills/wiki-query/references/raw.md').read_text(
             encoding='utf-8'), re.S)
         envelope = next(block for block in blocks if 'type: Source' in block)
-        self.assertIn('x-llmwiki-retrieved:', envelope)
+        self.assertIn('x-mslvllmwiki-retrieved:', envelope)
         self.write('raw/sources/2026-11-11-article/README.md', envelope + '# Материал\n')
         result = self.cli('okf-lint', '--json')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

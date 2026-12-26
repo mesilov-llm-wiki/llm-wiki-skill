@@ -9,9 +9,10 @@ from urllib.parse import unquote
 
 from _core import (RAW_KINDS, RAW_SERVICE_FILES, WikiError, discover_repository, raw_new_layout,
                    raw_unit_name, raw_unit_prefix, relative_path, walk_legacy_raw, walk_raw_folder)
-from _frontmatter import scan_okf_version, yaml_loader
+from _frontmatter import KEY_PREFIX, scan_okf_version, yaml_loader
 
-RETRIEVED, LEGACY_RETRIEVED = 'x-llmwiki-retrieved', 'retrieved'
+RETRIEVED = KEY_PREFIX + 'retrieved'
+OLD_RETRIEVED = ('x-llmwiki-retrieved', 'retrieved')  # До 0.5 и до 0.3; переводит migrate --raw.
 SCHEME = re.compile(r'^[a-zA-Z][a-zA-Z0-9+.-]*:')
 NEW_UNIT = 'raw/sources/YYYY-MM-DD-slug/ или raw/research/YYYY-MM-DD-slug/'
 MOVE_HINT = 'план переноса: bin/wiki/migrate --raw-layout'
@@ -195,21 +196,20 @@ def main():
                         + ('; в режиме OKF — sources[].resource' if okf else ''))
             if okf and (not isinstance(metadata.get('type'), str) or not metadata['type'].strip()):
                 finding('W_RAW_TYPE', path, 'Нет type; для единицы raw в режиме OKF — type: Source', 'warning')
-            # Ключ расширения по SPEC OKF §4.1; прежний retrieved читается, в режиме OKF — с предупреждением.
-            if okf and LEGACY_RETRIEVED in metadata:
-                finding('W_RAW_X_PREFIX', path,
-                        (f'Есть и {LEGACY_RETRIEVED}, и {RETRIEVED}; оставьте {RETRIEVED}'
-                         if RETRIEVED in metadata else
-                         f'{LEGACY_RETRIEVED} без префикса x- (сведение I203 okf-lint); переименуйте в '
-                         f'{RETRIEVED}: bin/wiki/migrate --raw'), 'warning')
-            retrieved = str(metadata.get(RETRIEVED, metadata.get(LEGACY_RETRIEVED, '')))
+            # Ключ расширения по SPEC OKF §4.1. Прежние ключи не читаются: их переводит мигратор.
+            old = [key for key in OLD_RETRIEVED if key in metadata]
+            if old:
+                finding('E_RAW_OLD_KEY', path, f'Прежний ключ {", ".join(old)}; нужен {RETRIEVED}. '
+                                               'План перевода: bin/wiki/migrate --raw')
+                if RETRIEVED not in metadata:
+                    continue
+            retrieved = str(metadata.get(RETRIEVED, ''))
             try:
                 if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', retrieved):
                     raise ValueError()
                 date.fromisoformat(retrieved)
             except ValueError:
-                finding('E_RAW_DATE', path, f'{RETRIEVED} (или прежний {LEGACY_RETRIEVED}): '
-                                            'реальная дата YYYY-MM-DD')
+                finding('E_RAW_DATE', path, f'{RETRIEVED}: реальная дата YYYY-MM-DD')
         errors = sum(f['severity'] == 'error' for f in findings)
         report = {'checked': checked, 'findings': findings,
                   'summary': {'checked': len(checked), 'errors': errors, 'warnings': len(findings) - errors},

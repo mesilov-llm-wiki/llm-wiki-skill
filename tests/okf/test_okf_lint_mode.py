@@ -256,6 +256,11 @@ class ModeOffTest(CorpusTestCase):
                         self.assertEqual([f['path'] for f in legacy], ['raw'])
                         new_data['findings'] = [f for f in new_data['findings'] if f not in legacy]
                         new_data['summary']['warnings'] -= len(legacy)
+                        # Прежний ключ даты с 0.5 — ошибка в обоих режимах (issue #94).
+                        old_key = [f for f in new_data['findings'] if f['code'] == 'E_RAW_OLD_KEY']
+                        self.assertEqual(len(old_key), 2)
+                        new_data['findings'] = [f for f in new_data['findings'] if f not in old_key]
+                        new_data['summary']['errors'] -= len(old_key)
                     if command[0] == 'lint':
                         # Проверка журнала (issue #41) добавлена после 0.2.0: предупреждения в обоих режимах.
                         log = [f for f in new_data['findings'] if f['code'].startswith('W_LOG_')]
@@ -286,16 +291,16 @@ class RawLintOkfTest(CorpusTestCase):
     def test_raw_lint_sources_form_and_type_warning(self):
         self.write('index.md', OKF_INDEX)
         unit = 'raw/sources/2026-11-01-a/README.md'
-        self.write(unit, '---\nsources:\n  - resource: "https://example.org"\nx-llmwiki-retrieved: "2026-11-01"\n---\n')
+        self.write(unit, '---\nsources:\n  - resource: "https://example.org"\nx-mslvllmwiki-retrieved: "2026-11-01"\n---\n')
         code, data = self.raw()
         self.assertEqual(code, 0, data)
         self.assertEqual([f['code'] for f in data['findings']], ['W_RAW_TYPE'])
-        self.write(unit, '---\ntype: Source\nsources:\n  - resource: "https://example.org"\nx-llmwiki-retrieved: "2026-11-01"\n---\n')
+        self.write(unit, '---\ntype: Source\nsources:\n  - resource: "https://example.org"\nx-mslvllmwiki-retrieved: "2026-11-01"\n---\n')
         self.assertEqual(self.raw(), (0, self.raw()[1]))
         self.assertEqual(self.raw()[1]['findings'], [])
         for bad in ('sources: []', 'sources:\n  - resource: ""', 'sources:\n  - id: x', 'sources: "x"'):
             with self.subTest(bad=bad):
-                self.write(unit, f'---\ntype: Source\n{bad}\nx-llmwiki-retrieved: "2026-11-01"\n---\n')
+                self.write(unit, f'---\ntype: Source\n{bad}\nx-mslvllmwiki-retrieved: "2026-11-01"\n---\n')
                 code, data = self.raw()
                 self.assertEqual(code, 1, data)
                 finding = data['findings'][0]
@@ -306,20 +311,20 @@ class RawLintOkfTest(CorpusTestCase):
         self.write('index.md', OKF_INDEX)
         unit = 'raw/sources/2026-11-01-a/README.md'
         head = '---\ntype: Source\nsources:\n  - resource: "https://example.org"\n'
-        self.write(unit, head + 'x-llmwiki-retrieved: "2026-11-01"\n---\n')
+        self.write(unit, head + 'x-mslvllmwiki-retrieved: "2026-11-01"\n---\n')
         self.assertEqual(self.raw(), (0, self.raw()[1]))
         self.assertEqual(self.raw()[1]['findings'], [])
-        for keys in ('retrieved: "2026-11-01"\n',
-                     'retrieved: "2026-11-01"\nx-llmwiki-retrieved: "2026-11-01"\n'):
+        for keys in ('retrieved: "2026-11-01"\n', 'x-llmwiki-retrieved: "2026-11-01"\n',
+                     'x-llmwiki-retrieved: "2026-11-01"\nx-mslvllmwiki-retrieved: "2026-11-01"\n'):
             with self.subTest(keys=keys):
                 self.write(unit, head + keys + '---\n')
                 code, data = self.raw()
-                self.assertEqual(code, 0, data)
+                self.assertEqual(code, 1, data)
                 self.assertEqual([(f['code'], f['severity']) for f in data['findings']],
-                                 [('W_RAW_X_PREFIX', 'warning')])
-                self.assertIn('x-llmwiki-retrieved', data['findings'][0]['message'])
-        for keys, codes in (('x-llmwiki-retrieved: "2026-02-30"\n', ['E_RAW_DATE']),
-                            ('retrieved: "2026-02-30"\n', ['W_RAW_X_PREFIX', 'E_RAW_DATE']),
+                                 [('E_RAW_OLD_KEY', 'error')])
+                self.assertIn('x-mslvllmwiki-retrieved', data['findings'][0]['message'])
+                self.assertIn('bin/wiki/migrate --raw', data['findings'][0]['message'])
+        for keys, codes in (('x-mslvllmwiki-retrieved: "2026-02-30"\n', ['E_RAW_DATE']),
                             ('', ['E_RAW_DATE'])):
             with self.subTest(keys=keys):
                 self.write(unit, head + keys + '---\n')
@@ -327,11 +332,11 @@ class RawLintOkfTest(CorpusTestCase):
                 self.assertEqual(code, 1, data)
                 self.assertEqual(sorted(f['code'] for f in data['findings']), sorted(codes))
                 date = next(f for f in data['findings'] if f['code'] == 'E_RAW_DATE')
-                self.assertIn('x-llmwiki-retrieved', date['message'])
+                self.assertIn('x-mslvllmwiki-retrieved', date['message'])
 
     def test_sources_form_rejected_without_mode(self):
         self.write('raw/sources/2026-11-01-a/README.md',
-                   '---\nsources:\n  - resource: "https://example.org"\nretrieved: "2026-11-01"\n---\n')
+                   '---\nsources:\n  - resource: "https://example.org"\nx-mslvllmwiki-retrieved: "2026-11-01"\n---\n')
         code, data = self.raw()
         self.assertEqual(code, 1)
         self.assertEqual([f['code'] for f in data['findings']], ['E_RAW_SOURCE'])

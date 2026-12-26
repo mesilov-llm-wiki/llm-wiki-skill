@@ -278,14 +278,14 @@ class MigrateTest(CorpusTestCase):
         unit = self.read('raw/2026-11-01-source/README.md')
         self.assertIn('raw/2026-11-01-source/README.md', {step['path'] for step in data['steps']})
         self.assertEqual(unit, '---\nsources:\n  - resource: "https://example.org/a"\n'
-                               'x-llmwiki-retrieved: "2026-11-01"\ntype: Source\n---\n' + body)
+                               'x-mslvllmwiki-retrieved: "2026-11-01"\ntype: Source\n---\n' + body)
         import yaml
         meta = yaml.safe_load(unit.split('---\n')[1])
         self.assertEqual(meta['sources'][0]['resource'], 'https://example.org/a')
         self.assertNotIn('source', meta)
         self.assertNotIn('retrieved', meta)
         step = next(s for s in data['steps'] if s['path'] == 'raw/2026-11-01-source/README.md')
-        self.assertIn('retrieved → x-llmwiki-retrieved', step['changes'])
+        self.assertIn('retrieved → x-mslvllmwiki-retrieved', step['changes'])
         self.assertEqual(self.migrate('--raw')['steps'], [])
 
     def test_raw_retrieved_renamed_in_okf_unit(self):
@@ -294,18 +294,43 @@ class MigrateTest(CorpusTestCase):
         self.write(name, head + 'retrieved: 2026-11-03 # дата получения\n---\n# B\n')
         data = self.migrate('--raw')
         self.assertEqual([s['changes'] for s in data['steps'] if s['path'] == name],
-                         [['retrieved → x-llmwiki-retrieved']])
-        self.assertEqual(self.read(name), head + 'x-llmwiki-retrieved: 2026-11-03 # дата получения\n---\n# B\n')
+                         [['retrieved → x-mslvllmwiki-retrieved']])
+        self.assertEqual(self.read(name), head + 'x-mslvllmwiki-retrieved: 2026-11-03 # дата получения\n---\n# B\n')
         self.assertEqual(self.migrate('--raw')['steps'], [])
 
-    def test_raw_both_retrieved_keys_left_alone(self):
+    def test_raw_kit_key_before_05_renamed(self):
+        name = 'raw/sources/2026-11-03-okf/README.md'
+        head = '---\ntype: Source\nsources:\n  - resource: "https://example.org/b"\n'
+        self.write(name, head + "x-llmwiki-retrieved: '2026-11-03'  # получено\n---\n# B\n\nx-llmwiki-retrieved: материал\n")
+        data = self.migrate('--raw')
+        self.assertEqual([s['changes'] for s in data['steps'] if s['path'] == name],
+                         [['x-llmwiki-retrieved → x-mslvllmwiki-retrieved']])
+        self.assertEqual(self.read(name), head + "x-mslvllmwiki-retrieved: '2026-11-03'  # получено\n---\n# B\n\n"
+                                                 'x-llmwiki-retrieved: материал\n')
+        self.assertEqual(self.migrate('--raw')['steps'], [])
+
+    def test_raw_guides_name_the_current_key(self):
+        name = 'raw/sources/README.md'
+        self.write(name, '# Источники\n\nУкажи `x-llmwiki-retrieved` (дата).\n')
+        self.migrate('--raw')
+        self.assertEqual(self.read(name), '# Источники\n\nУкажи `x-mslvllmwiki-retrieved` (дата).\n')
+        self.assertIn('`x-mslvllmwiki-retrieved`', self.read('raw/README.md'))
+
+    def test_raw_repeated_date_keeps_one_key(self):
+        name = 'raw/2026-11-03-both/README.md'
+        head = '---\ntype: Source\nsources:\n  - resource: "https://example.org/b"\n'
+        self.write(name, head + 'retrieved: "2026-11-03"\nx-llmwiki-retrieved: "2026-11-03"\n---\n# B\n')
+        self.migrate('--raw')
+        self.assertEqual(self.read(name).count('retrieved'), 1)
+        self.assertIn('\nx-mslvllmwiki-retrieved: "2026-11-03"\n---\n', self.read(name))
+
+    def test_raw_different_dates_block_the_write(self):
         name = 'raw/2026-11-03-both/README.md'
         text = ('---\ntype: Source\nsources:\n  - resource: "https://example.org/b"\n'
-                'retrieved: "2026-11-03"\nx-llmwiki-retrieved: "2026-11-04"\n---\n# B\n')
+                'retrieved: "2026-11-03"\nx-mslvllmwiki-retrieved: "2026-11-04"\n---\n# B\n')
         self.write(name, text)
-        data = self.migrate('--raw')
-        self.assertNotIn(name, {s['path'] for s in data['steps']})
-        self.assertTrue(any(note.startswith(name) and 'x-llmwiki-retrieved' in note for note in data['notes']))
+        blockers = self.plan('--raw', code=1)['blockers']
+        self.assertEqual([(b['code'], b['path']) for b in blockers], [('M_RAW_RETRIEVED', name)])
         self.assertEqual(self.read(name), text)
 
     def test_raw_retrieved_in_nonstandard_layout_is_blocker(self):

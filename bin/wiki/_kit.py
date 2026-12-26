@@ -61,7 +61,7 @@ def required_resources():
     required.extend(Path('bin/wiki') / name for name in (
         '_core.py', 'lint', 'status', 'find-orphans', 'affected',
         '_kit.py', '_update.py', 'update', '_raw.py', 'raw-lint', 'requirements.txt',
-        '_frontmatter.py', '_okf.py', '_layout.py', 'okf-lint', 'okf-scan', '_meta.py', 'meta-lint', '_migrate.py', 'migrate',
+        '_frontmatter.py', '_okf.py', '_layout.py', 'okf-lint', 'okf-scan', '_meta.py', 'meta-lint', '_owners.py', 'owners', '_migrate.py', 'migrate',
         'doctor', 'doctor.cmd'))
     required.extend(Path('bin/wiki/okf-source') / name for name in (
         'skills/okf-generate/scripts/validate.py', 'skills/okf-consume/scripts/scan.py',
