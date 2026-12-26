@@ -11,6 +11,7 @@
 | [wiki-update](skills/wiki-update/SKILL.md) | Уточняет и перестраивает существующие страницы |
 | [wiki-lint](skills/wiki-lint/SKILL.md) | Проверяет структуру и содержание wiki |
 | [wiki-research](skills/wiki-research/SKILL.md) | Ищет источники по вопросу и сохраняет их вместе с ответом |
+| [wiki-maintainer](skills/wiki-maintainer/SKILL.md) | Доводит правку до основной ветки через worktree, MR и CI и убирает за собой |
 
 ## Установка
 
@@ -53,6 +54,50 @@ bin/wiki/lint --dry-run
 ```
 
 CLI проверяет локальные ссылки и структуру wiki и предупреждает, если нет обязательных страниц `knowledge/GLOSSARY.md` и `knowledge/log.md`, а в глоссарии есть повторяющиеся или пустые H2-записи (`W_GLOSSARY_DUPLICATE`, `W_GLOSSARY_EMPTY`), а заголовки журнала нарушают формат: не дата, повтор даты, новые даты не сверху (`W_LOG_HEADING`, `W_LOG_DUPLICATE`, `W_LOG_ORDER`). Frontmatter в `index.md` внутри `knowledge/` и в `log.md` — ошибка (`E_INDEX_FRONTMATTER`, `E_LOG_FRONTMATTER`): формат OKF его запрещает, а корневому `index.md` разрешает. Для проверки формата источников используйте `bin/wiki/raw-lint` после установки зависимостей из `bin/wiki/requirements.txt`. За проверку содержания отвечает навык `wiki-lint`.
+
+## Поставка правок
+
+Навык `wiki-maintainer` доводит правку до основной ветки: создаёт worktree, запускает проверки, открывает MR в GitLab или PR в GitHub, ждёт CI, сливает, если это разрешено, и удаляет worktree. Настройки проекта лежат в `wiki-maintainer.json` в корне репозитория:
+
+```json
+{
+  "schema_version": 1,
+  "merge": "ask",
+  "changelog": "CHANGELOG.md"
+}
+```
+
+| Настройка | Обычная правка | Слияние |
+| --- | --- | --- |
+| Файла нет | Остаётся локально; MR — по запросу | По запросу |
+| `"merge": "ask"` | Доходит до MR | Агент спрашивает |
+| `"merge": "auto"` | Доходит до слияния | После проверок и зелёного CI |
+
+Файл действует, когда он влит в default branch на remote: ветка задачи не может изменить свои правила. Установщик и updater его не создают и не меняют.
+
+| Поле | Без настройки |
+| --- | --- |
+| `base_branch` | default branch на remote |
+| `worktree_dir` | `.worktree` |
+| `branch_prefix` | `wiki/` |
+| `merge`: `ask` или `auto` | `ask` |
+| `merge_method`: `merge`, `squash` или `rebase` | единственный разрешённый на хостинге способ, иначе `merge` |
+| `ci`: `required` или `none` | `required`, если есть GitHub Actions или `.gitlab-ci.yml` |
+| `checks`: список команд | `lint`, а также `raw-lint` и `okf-lint`, если они применимы |
+| `forge`: `github` или `gitlab` | по имени хоста remote; задайте для своего сервера без `github` или `gitlab` в имени |
+| `changelog`: путь или `null` | `CHANGELOG.md`, если он есть |
+| `after_merge`: список команд | пусто; `{mr}` заменяется номером MR |
+
+Команда — список аргументов, например `["bin/notify-log", "{mr}"]`; shell не используется. Команды `after_merge` должны выдерживать повторный запуск.
+
+```bash
+bin/wiki/task config
+bin/wiki/task list
+```
+
+`config` проверяет настройки, `list` показывает рабочие worktree и их MR. `bin/wiki/task finish <задача>` удаляет worktree и локальную ветку только после подтверждённого слияния. Команда откажет, если есть незакоммиченные правки или файлы, которые игнорирует Git, например `.env.local`.
+
+Чтобы агент брал свежую wiki и для вопросов, добавьте в `AGENTS.md` проекта: «Перед ответом по wiki подтяни основную ветку; правки доводи навыком `wiki-maintainer`».
 
 ## Режим OKF
 

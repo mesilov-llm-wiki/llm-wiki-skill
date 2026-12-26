@@ -56,7 +56,7 @@ class InstallOkfTest(unittest.TestCase):
             self.assertEqual(manifest['modes'][f'bin/wiki/{name}'], 0o755)
         for folder in ('.agents/skills', '.claude/skills'):
             self.assertFalse((self.root / folder / 'llm-wiki-maintainer').exists())
-        self.assertFalse(any('maintainer' in name for name in manifest['files']))
+        self.assertFalse(any('llm-wiki-maintainer' in name for name in manifest['files']))
 
     def test_existing_root_index_is_a_conflict(self):
         with tempfile.TemporaryDirectory() as folder:
