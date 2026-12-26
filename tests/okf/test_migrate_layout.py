@@ -11,7 +11,7 @@ sys.path.insert(0, str(BIN))
 import _layout  # noqa: E402
 
 SOURCE = ('---\ntype: Source\nsources:\n  - resource: "https://example.org/a"\n'
-          'x-llmwiki-retrieved: "{date}"\n---\n# Источник\n')
+          'x-mslvllmwiki-retrieved: "{date}"\n---\n# Источник\n')
 TOPIC = '''---
 type: Page
 description: Тема.

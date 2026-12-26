@@ -11,6 +11,7 @@
 | [wiki-update](skills/wiki-update/SKILL.md) | 修订和重组已有页面 |
 | [wiki-lint](skills/wiki-lint/SKILL.md) | 检查 wiki 的结构和内容 |
 | [wiki-research](skills/wiki-research/SKILL.md) | 针对问题查找来源，并连同答案一起保存 |
+| [wiki-maintainer](skills/wiki-maintainer/SKILL.md) | 通过 worktree、MR 和 CI 将修改送入主分支，并在完成后清理 |
 
 技能、参考材料、`docs/` 中的文档、更新日志以及 CLI 的输出信息均为俄语。只有本 README 提供译文。
 
@@ -56,6 +57,50 @@ bin/wiki/lint --dry-run
 
 CLI 检查本地链接和 wiki 结构。以下情况会给出警告：缺少必需页面 `knowledge/GLOSSARY.md` 或 `knowledge/log.md`；术语表中有重复或空的 H2 条目（`W_GLOSSARY_DUPLICATE`、`W_GLOSSARY_EMPTY`）；日志标题不符合格式，即不是日期、日期重复、较新的日期不在上方（`W_LOG_HEADING`、`W_LOG_DUPLICATE`、`W_LOG_ORDER`）。`knowledge/` 内的 `index.md` 和 `log.md` 中出现 frontmatter 属于错误（`E_INDEX_FRONTMATTER`、`E_LOG_FRONTMATTER`）：OKF 格式在这些文件中禁止 frontmatter，只允许根目录的 `index.md` 使用。要检查来源的格式，请先安装 `bin/wiki/requirements.txt` 中的依赖，再使用 `bin/wiki/raw-lint`。内容检查由 `wiki-lint` 技能负责。
 
+## 交付修改
+
+`wiki-maintainer` 技能负责把修改送入主分支：创建 worktree，运行检查，在 GitLab 上创建 MR 或在 GitHub 上创建 PR，等待 CI，在获得许可时合并，最后删除 worktree。项目设置保存在仓库根目录的 `wiki-maintainer.json` 中：
+
+```json
+{
+  "schema_version": 1,
+  "merge": "ask",
+  "changelog": "CHANGELOG.md"
+}
+```
+
+| 设置 | 普通修改 | 合并 |
+| --- | --- | --- |
+| 没有该文件 | 保留在本地；按要求创建 MR | 按要求 |
+| `"merge": "ask"` | 直到创建 MR | 智能体先询问 |
+| `"merge": "auto"` | 直到合并 | 检查通过且 CI 为绿色之后 |
+
+该文件合并到 remote 的默认分支后才生效：任务分支不能修改自己的规则。安装程序和 updater 不会创建或修改它。
+
+| 字段 | 未设置时 |
+| --- | --- |
+| `base_branch` | remote 的默认分支 |
+| `worktree_dir` | `.worktree` |
+| `branch_prefix` | `wiki/` |
+| `merge`：`ask` 或 `auto` | `ask` |
+| `merge_method`：`merge`、`squash` 或 `rebase` | 托管平台唯一允许的方式，否则为 `merge` |
+| `ci`：`required` 或 `none` | 存在 GitHub Actions 或 `.gitlab-ci.yml` 时为 `required` |
+| `checks`：命令列表 | `lint`，适用时还包括 `raw-lint` 和 `okf-lint` |
+| `forge`：`github` 或 `gitlab` | 根据 remote 主机名判断；自建服务器名称中不含 `github` 或 `gitlab` 时需要设置 |
+| `changelog`：路径或 `null` | 存在时为 `CHANGELOG.md` |
+| `after_merge`：命令列表 | 空；`{mr}` 会替换为 MR 编号 |
+
+每条命令是一个参数列表，例如 `["bin/notify-log", "{mr}"]`，不经过 shell。`after_merge` 中的命令必须可以安全地重复运行。
+
+```bash
+bin/wiki/task config
+bin/wiki/task list
+```
+
+`config` 检查设置，`list` 显示任务的 worktree 及其 MR。`bin/wiki/task finish <任务>` 只在确认合并后才删除 worktree 和本地分支。如果存在未提交的修改，或存在被 Git 忽略的文件（例如 `.env.local`），该命令会拒绝执行。
+
+如果希望智能体回答问题时也使用最新的 wiki，请在项目的 `AGENTS.md` 中加入：“回答 wiki 问题前先拉取主分支；使用 `wiki-maintainer` 技能交付修改”。
+
 ## OKF 模式
 
 wiki 可以采用 [Open Knowledge Format](https://github.com/open-knowledge-format/open-knowledge-format) 0.3 格式：知识页面带有 frontmatter，其中包含 `type`、`description`、依据（`sources`）和核验字段。根目录 `index.md` 中的 `okf_version: "0.3"` 表示启用该模式。用 `--init-wiki` 新建的 wiki 一开始就处于该模式。
@@ -65,6 +110,7 @@ wiki 可以采用 [Open Knowledge Format](https://github.com/open-knowledge-form
 | `bin/wiki/okf-lint` | 用上游校验器检查 OKF 格式 |
 | `bin/wiki/okf-scan [页面]` | 显示页面的可靠性标签、可信度、状态和新鲜度 |
 | `bin/wiki/meta-lint [页面]` | 列出元数据不完整的页面 |
+| `bin/wiki/owners` | 显示[知识负责人](docs/owners.md)分布图以及等待其审核的页面 |
 | `bin/wiki/migrate` | 显示已有 wiki 的转换计划；只有加 `--write` 才会写入 |
 
 除 `update` 外，`migrate --write` 是唯一会写入语料库的 CLI 命令。写入前它会做备份；如果 wiki 在 git 管理之下且计划中的文件都已提交，则不需要备份，原始版本由 git 保存。这些命令需要 `bin/wiki/requirements.txt` 中的 PyYAML；`lint` 不需要它。在根目录 `index.md` 没有 `okf_version` 之前，`okf-lint` 只检查保留文件，并给出警告 `W125`。转换步骤、检查和回滚见[迁移指南](docs/migration-0.3.0.md)；供智能体使用的分步流程见[单独的文件](docs/migration-0.3.0-agent.md)。[来源格式](skills/wiki-query/references/raw.md) · [raw 布局与 CI](docs/raw-layout.md) · [术语表和日志](skills/wiki-query/references/glossary.md) · [wiki 工作规则](skills/wiki-query/references/contract.md) · [wiki 阅读规则](skills/wiki-query/references/reading-policy.md)

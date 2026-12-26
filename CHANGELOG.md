@@ -2,6 +2,57 @@
 
 ## Unreleased
 
+### Несовместимые изменения
+
+- Собственные ключи набора называются `x-mslvllmwiki-<имя>` вместо
+  `x-llmwiki-<имя>` ([issue #94](https://github.com/mesilov-llm-wiki/llm-wiki-skill/issues/94)).
+  Дата получения источника — `x-mslvllmwiki-retrieved`. Прежние
+  `x-llmwiki-retrieved` и `retrieved` больше не читаются: `raw-lint` даёт
+  ошибку `E_RAW_OLD_KEY` в обоих режимах, предупреждения `W_RAW_X_PREFIX` нет.
+- `id` в новых записях `verified` — email из `git config user.email`, а не имя
+  из `git config user.name`. Прежние записи действуют и не переписываются.
+
+  **Действия по обновлению.** Запустите `bin/wiki/update`, посмотрите план
+  `bin/wiki/migrate --raw` и запишите его: `bin/wiki/migrate --raw --write`.
+  Обновление и миграцию вливайте одним PR, иначе `raw-lint` в CI упадёт.
+  Мигратор переводит оба прежних ключа и имя ключа в `raw/README.md`
+  и `raw/sources/README.md`. Если даты в прежнем и новом ключах разные,
+  запись останавливается с `M_RAW_RETRIEVED`. Wiki без режима OKF эта команда
+  заодно переведёт на OKF; если это не нужно, переименуйте ключ вручную.
+
+### Крупные изменения
+
+- [Владельцы знаний](docs/owners.md): `x-mslvllmwiki-owners` в корневом
+  `index.md` назначает владельцев базы и разделов, `x-mslvllmwiki-owner` —
+  владельца статьи. Действует самое точное правило
+  ([issue #94](https://github.com/mesilov-llm-wiki/llm-wiki-skill/issues/94)).
+  Wiki без владельцев работает как раньше.
+- Команда `bin/wiki/owners` показывает карту владельцев и статьи, которые ждут
+  проверки: `--owner`, `--pending`, `--json`. Неверный владелец или путь
+  раздела, которого нет, — ошибка с кодом выхода 1.
+- Добавлен шестой навык `wiki-maintainer`
+  ([issue #91](https://github.com/mesilov-llm-wiki/llm-wiki-skill/issues/91)).
+  Он доводит правку wiki до основной ветки: worktree, проверки, MR или PR, CI,
+  слияние, обновление основного checkout и уборка. Содержание по-прежнему
+  меняют остальные навыки.
+  - `wiki-maintainer.json` в default branch задаёт правила проекта: основную
+    ветку, право на слияние, CI, проверки, changelog и команды после слияния.
+    Наличие файла разрешает агенту коммит, push и MR для любой правки wiki;
+    слияние требует `merge: auto` или запроса. Это правило добавлено
+    в [общий контракт](skills/wiki-query/references/contract.md).
+  - Команда `bin/wiki/task` ведёт worktree: `config`, `create`, `list`, `check`,
+    `after-merge` и `finish`. `finish` удаляет только чистый worktree
+    с подтверждённым слиянием, в том числе после squash, и отказывает, если
+    в нём есть файлы, которые игнорирует Git. Режима `--force` нет.
+    Состояние MR команда читает через `gh` или `glab`.
+
+  **Действия по обновлению.** Запустите `bin/wiki/update` дважды: первый запуск
+  обновит CLI и прежние навыки, второй установит `wiki-maintainer`. Без
+  `wiki-maintainer.json` агент, как и раньше, ничего не отправляет без запроса.
+  Если в проекте уже есть свой навык с именем `wiki-maintainer`, updater
+  остановится с конфликтом: перенесите отличия в `wiki-maintainer.json`,
+  удалите старый навык и повторите обновление.
+
 ## 0.4.3 — 2026-12-24
 
 Выпуск 0.4.3: `bin/wiki/migrate --raw-layout` переносит единицы из папок тем

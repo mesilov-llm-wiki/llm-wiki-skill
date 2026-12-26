@@ -110,11 +110,11 @@ class MinimalTest(unittest.TestCase):
         unit = self.root / 'raw/2026-11-11-note'
         unit.mkdir()
         readme = unit / 'README.md'
-        readme.write_text('---\nsource: "Interview with owner"\nretrieved: 2026-11-11\n---\n# Note\n')
+        readme.write_text('---\nsource: "Interview with owner"\nx-mslvllmwiki-retrieved: 2026-11-11\n---\n# Note\n')
         result = self.run_cli('raw-lint', '--json')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(json.loads(result.stdout)['summary']['checked'], 1)
-        readme.write_text('---\nretrieved: "2026-02-30"\n---\n# Note\n')
+        readme.write_text('---\nx-mslvllmwiki-retrieved: "2026-02-30"\n---\n# Note\n')
         result = self.run_cli('raw-lint', '--json')
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn('E_RAW_SOURCE', result.stdout)
@@ -125,14 +125,17 @@ class MinimalTest(unittest.TestCase):
         unit = self.root / 'raw/2026-11-11-note'
         unit.mkdir()
         readme = unit / 'README.md'
-        readme.write_text('---\nsource: "Interview"\nx-llmwiki-retrieved: "2026-11-11"\n---\n# Note\n')
+        readme.write_text('---\nsource: "Interview"\nx-mslvllmwiki-retrieved: "2026-11-11"\n---\n# Note\n')
         result = self.run_cli('raw-lint', '--json')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(unit_findings(result), [])
-        # Без режима OKF прежний ключ принимается молча: поведение 0.2.0 не меняется.
-        readme.write_text('---\nsource: "Interview"\nretrieved: "2026-11-11"\n---\n# Note\n')
-        self.assertEqual(unit_findings(self.run_cli('raw-lint', '--json')), [])
-        readme.write_text('---\nsource: "Interview"\nx-llmwiki-retrieved: "2026-02-30"\n---\n# Note\n')
+        # Прежние ключи — ошибка и без режима OKF: формат один (issue #94).
+        for key in ('retrieved', 'x-llmwiki-retrieved'):
+            readme.write_text(f'---\nsource: "Interview"\n{key}: "2026-11-11"\n---\n# Note\n')
+            result = self.run_cli('raw-lint', '--json')
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertEqual([f['code'] for f in unit_findings(result)], ['E_RAW_OLD_KEY'])
+        readme.write_text('---\nsource: "Interview"\nx-mslvllmwiki-retrieved: "2026-02-30"\n---\n# Note\n')
         result = self.run_cli('raw-lint', '--json')
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertEqual([f['code'] for f in unit_findings(result)], ['E_RAW_DATE'])
@@ -141,7 +144,7 @@ class MinimalTest(unittest.TestCase):
     def test_raw_does_not_execute_yaml(self):
         unit = self.root / 'raw/2026-11-11-note'
         unit.mkdir()
-        (unit / 'README.md').write_text('---\nsource: !!python/object/apply:os.system ["touch evil"]\nretrieved: 2026-11-11\n---\n')
+        (unit / 'README.md').write_text('---\nsource: !!python/object/apply:os.system ["touch evil"]\nx-mslvllmwiki-retrieved: 2026-11-11\n---\n')
         result = self.run_cli('raw-lint', '--json')
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertFalse((self.root / 'evil').exists())
@@ -166,7 +169,7 @@ class MinimalTest(unittest.TestCase):
     def test_duplicate_provenance_is_rejected(self):
         unit = self.root / 'raw/2026-11-11-note'
         unit.mkdir()
-        (unit / 'README.md').write_text('---\nsource: one\nsource: two\nretrieved: "2026-11-11"\n---\n')
+        (unit / 'README.md').write_text('---\nsource: one\nsource: two\nx-mslvllmwiki-retrieved: "2026-11-11"\n---\n')
         result = self.run_cli('raw-lint', '--json')
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn('E_RAW_YAML', result.stdout)

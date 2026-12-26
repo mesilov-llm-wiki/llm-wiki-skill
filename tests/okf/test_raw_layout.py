@@ -10,8 +10,8 @@ import _core  # noqa: E402
 import _okf  # noqa: E402
 
 SOURCE = ('---\ntype: Source\nsources:\n  - resource: "https://example.org/a"\n'
-          'x-llmwiki-retrieved: "2026-12-01"\n---\n# Источник\n')
-LEGACY_SOURCE = '---\nsource: "https://example.org/a"\nretrieved: "2026-11-01"\n---\n# Источник\n'
+          'x-mslvllmwiki-retrieved: "2026-12-01"\n---\n# Источник\n')
+LEGACY_SOURCE = '---\nsource: "https://example.org/a"\nx-mslvllmwiki-retrieved: "2026-11-01"\n---\n# Источник\n'
 
 
 def research(*resources, kind='Research'):
@@ -251,7 +251,7 @@ class RawLayoutConsumersTest(CorpusTestCase):
     def test_migrate_converts_source_units_only(self):
         legacy_corpus(self.root, extra=False)
         self.write('raw/sources/2026-12-03-b/README.md', LEGACY_SOURCE)
-        self.write('raw/research/2026-12-04-c/README.md', '---\nretrieved: "2026-12-04"\n---\n# R\n')
+        self.write('raw/research/2026-12-04-c/README.md', '---\nx-mslvllmwiki-retrieved: "2026-12-04"\n---\n# R\n')
         self.write('raw/2026-11-01-old/README.md', LEGACY_SOURCE)
         plan = self.cli('migrate', '--json', '--raw').stdout
         self.assertIn('raw/sources/2026-12-03-b/README.md', plan)

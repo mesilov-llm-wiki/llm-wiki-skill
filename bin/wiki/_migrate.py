@@ -22,9 +22,10 @@ from uuid import uuid4
 from _core import WikiError, discover_repository, raw_unit_prefix, without_code_lines
 from _frontmatter import BOM, FrontmatterError, scan_okf_version, split_frontmatter
 from _okf import bundle_files
-from _raw import RETRIEVED
+from _raw import OLD_RETRIEVED, RETRIEVED
 
 OKF_VERSION = '0.3'
+RAW_GUIDES = ('raw/README.md', 'raw/sources/README.md')
 COMMAND = 'bin/wiki/migrate'
 GUIDE_URL = 'https://github.com/mesilov/llm-wiki-skill/blob/main/docs/migration-0.3.0.md'
 LOG_NOTE = ('{name}: после записи обработайте журнал — мигратор меняет только заголовки и порядок; '
@@ -237,6 +238,8 @@ class Planner:
                     self.page(path, text, front, mode)
                 elif self.include_raw and self.is_unit(path):
                     self.raw_unit(path, text, front, mode)
+                elif self.include_raw and name in RAW_GUIDES:
+                    self.raw_guide(path, text, mode)
         self.plan.steps.sort(key=lambda step: step.path)
         self.plan.blockers.sort(key=lambda b: (b.path, b.line or 0, b.code))
         if self.plan.steps:
@@ -326,18 +329,29 @@ class Planner:
             expected['sources'] = [{'resource': data['source']}]
         elif 'source' in data:
             self.plan.notes.append(f'{relative(self.root, path)}: есть и source, и sources; не изменено')
-        if 'retrieved' in data and RETRIEVED in data:
-            self.plan.notes.append(f'{relative(self.root, path)}: есть и retrieved, и {RETRIEVED}; не изменено')
-        elif 'retrieved' in data:
-            stop = end + len(lines) - len(text.lines)  # source → sources мог сдвинуть строки.
-            index = next((i for i in range(1, stop) if re.match(r'^retrieved:', lines[i])), None)
-            if index is None:
+        old = [key for key in OLD_RETRIEVED if key in data]
+        if old:
+            values = {str(data[key]) for key in (RETRIEVED, *old) if key in data}
+            if len(values) > 1:
                 self.block(path, 1, 'M_RAW_RETRIEVED',
-                           f'retrieved записан нестандартно; переименуйте его в {RETRIEVED} вручную')
+                           f'разные даты в {", ".join(key for key in (RETRIEVED, *old) if key in data)}; '
+                           f'оставьте одну в {RETRIEVED}')
                 return
-            lines[index] = text.new(RETRIEVED + bare(lines[index])[len('retrieved'):])
-            changes.append(f'retrieved → {RETRIEVED}')
-            expected[RETRIEVED] = expected.pop('retrieved')
+            for key in old:
+                stop = end + len(lines) - len(text.lines)  # Правки выше могли сдвинуть строки.
+                index = next((i for i in range(1, stop) if re.match(rf'^{re.escape(key)}:', lines[i])), None)
+                if index is None:
+                    self.block(path, 1, 'M_RAW_RETRIEVED',
+                               f'{key} записан нестандартно; переименуйте его в {RETRIEVED} вручную')
+                    return
+                expected.pop(key)
+                if RETRIEVED in expected:
+                    del lines[index]
+                    changes.append(f'{key} удалён: та же дата есть в {RETRIEVED}')
+                    continue
+                lines[index] = text.new(RETRIEVED + bare(lines[index])[len(key):])
+                changes.append(f'{key} → {RETRIEVED}')
+                expected[RETRIEVED] = data[key]
         if 'type' not in data:
             end += len(lines) - len(text.lines)
             lines[end:end] = [text.new('type: Source')]
@@ -345,6 +359,14 @@ class Planner:
             expected['type'] = 'Source'
         if changes:
             self.change(path, 'modify', changes, text.render(lines), mode, expected=expected)
+
+    def raw_guide(self, path: Path, text: Text, mode: int) -> None:
+        """README files of raw/ tell people which key to write; keep them in step with the units."""
+        lines = list(text.lines)
+        for key in OLD_RETRIEVED:
+            lines = [line.replace(f'`{key}`', f'`{RETRIEVED}`') for line in lines]
+        if lines != list(text.lines):
+            self.change(path, 'modify', [f'имя ключа в правилах → {RETRIEVED}'], text.render(lines), mode)
 
     def log(self, path: Path, text: Text, mode: int, writable: bool) -> None:
         lines = text.lines

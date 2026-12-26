@@ -16,7 +16,7 @@ class SkillRulesTest(unittest.TestCase):
         self.contract = read(REFS / 'contract.md')
         self.skills = {name: read(SKILLS / name / 'SKILL.md')
                        for name in ('wiki-query', 'wiki-ingest', 'wiki-update', 'wiki-lint',
-                                    'wiki-research')}
+                                    'wiki-research', 'wiki-maintainer')}
 
     def test_contract_defines_okf_mode_and_profile(self):
         for text in ('## Режим OKF', 'okf_version', '`type`', '`description`', '`sources`',
@@ -36,7 +36,7 @@ class SkillRulesTest(unittest.TestCase):
             self.assertIn('`generated`', self.skills[name], name)
 
     def test_verified_actor_rule(self):
-        for text in ('human:<id>', 'git config user.name', 'пробелы заменяются на `-`',
+        for text in ('human:<id>', 'git config user.email', 'по нему проверка сопоставляется с владельцем',
                      'спроси человека'):
             self.assertIn(text, self.contract)
 
@@ -82,14 +82,14 @@ class SkillRulesTest(unittest.TestCase):
         self.assertIn('новый срок не придумывай', self.contract)
 
     def test_extension_keys_rule(self):
-        self.assertIn('`x-llmwiki-<имя>` (SPEC OKF §4.1)', self.contract)
+        self.assertIn('`x-mslvllmwiki-<имя>` (SPEC OKF §4.1)', self.contract)
 
     def test_log_entry_placement(self):
         self.assertIn('под вводным текстом', read(REFS / 'glossary.md'))
 
     def test_raw_envelope_okf_form(self):
         raw = read(REFS / 'raw.md')
-        for text in ('type: Source', 'sources:', '- resource:', 'x-llmwiki-retrieved:', 'W_RAW_TYPE', 'W_RAW_X_PREFIX', 'x-llmwiki-<имя>'):
+        for text in ('type: Source', 'sources:', '- resource:', 'x-mslvllmwiki-retrieved:', 'W_RAW_TYPE', 'E_RAW_OLD_KEY', 'x-mslvllmwiki-<имя>'):
             self.assertIn(text, raw)
 
     def test_raw_layout_rules(self):

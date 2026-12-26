@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 BOM = '﻿'
+# Own keys of the kit (SPEC OKF 4.1); the contract names the same prefix.
+KEY_PREFIX = 'x-mslvllmwiki-'
 EMPTY_SCALARS = {'', 'null', 'Null', 'NULL', '~'}
 
 
